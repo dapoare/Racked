@@ -22,13 +22,15 @@ function useCompact() {
 
 function PlayerTag({ hud, i }: { hud: Hud; i: Player }) {
   const on = hud.turn === i;
+  const remote = hud.me !== null && hud.me !== i;
+  const status = !on ? (hud.me === i ? 'You' : ' ') : remote ? (hud.busy ? 'Shooting' : 'Thinking…') : hud.inHand ? 'Ball in hand' : hud.me !== null ? 'Your turn' : 'To play';
   return (
-    <div className={`pl${i ? ' r' : ''}${on ? ' on' : ''}`}>
+    <div className={`pl${i ? ' r' : ''}${on ? ' on' : ''}${on && remote && !hud.busy ? ' think' : ''}`}>
       <div className="who">
         <span className="av-ring"><Avatar id={hud.avatars[i]} size={46} /></span>
         <span className="nm">
-          <span className="name">{hud.names[i]}</span>
-          <span className="turn">{on ? (hud.inHand ? 'Ball in hand' : 'To play') : ' '}</span>
+          <span className="name">{hud.names[i]}{hud.me === i && <em className="you">You</em>}</span>
+          <span className="turn">{status}</span>
         </span>
       </div>
       <span className="sc" key={hud.scores[i]}>{hud.scores[i]}</span>
@@ -66,7 +68,9 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
       else if (e.key === ' ') {
         e.preventDefault();
         if (e.repeat) return;
-        if (game.getHud()?.inHand) { game.placeCueBall(); return; }
+        const h = game.getHud();
+        if (!h?.myTurn) return;
+        if (h.inHand) { game.placeCueBall(); return; }
         t0 = performance.now();
         raf = requestAnimationFrame(ramp);
       }
@@ -84,17 +88,20 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
 
   if (!hud) return <section className="play" />;
 
-  const lockShot = hud.busy || hud.inHand;
-  const who = hud.names[hud.turn];
-  const hint = hud.inHand
-    ? `${who}: drag the cue ball inside the D, then place it`
-    : compact ? `${who}: drag the table to aim, pull the bar to shoot` : `${who}: drag on the table to aim, pull the power bar to shoot`;
+  const waiting = !hud.myTurn;
+  const lockShot = hud.busy || hud.inHand || waiting;
+  const who = hud.me === null ? `${hud.names[hud.turn]}: ` : 'Your turn: ';
+  const hint = waiting
+    ? <>{hud.names[hud.turn]} is {hud.inHand ? 'placing the cue ball' : 'thinking'}<span className="dots" aria-hidden="true"><i /><i /><i /></span></>
+    : hud.inHand
+      ? `${who}drag the cue ball inside the D, then place it`
+      : compact ? `${who}drag the table to aim, pull the bar to shoot` : `${who}drag on the table to aim, pull the power bar to shoot`;
   const power = (
     <PowerBar vertical={!compact} power={hud.power} charging={hud.charging} disabled={lockShot}
       onCharge={(p) => game.charge(p)} onRelease={() => game.release()} />
   );
   const wheel = <AimWheel vertical={!compact} disabled={lockShot} onTurn={(r) => game.nudgeAim(r)} />;
-  const spin = <SpinPad spin={hud.spin} size={compact ? 52 : 76} disabled={hud.busy} onChange={(x, y) => game.setSpin(x, y)} />;
+  const spin = <SpinPad spin={hud.spin} size={compact ? 52 : 76} disabled={hud.busy || waiting} onChange={(x, y) => game.setSpin(x, y)} />;
 
   return (
     <section className={`play${compact ? ' compact' : ''}`}>
@@ -110,7 +117,7 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
         {!compact && <aside className="rail l">{power}<span className="rail-cap">Power</span></aside>}
         <div
           ref={stage}
-          className={`stage${hud.inHand ? ' hand' : ''}${hud.busy ? ' busy' : ''}`}
+          className={`stage${hud.inHand && !waiting ? ' hand' : ''}${hud.busy || waiting ? ' busy' : ''}`}
           onPointerDown={(e) => { if (game.pointerDown(e.clientX, e.clientY)) stage.current?.setPointerCapture(e.pointerId); }}
           onPointerMove={(e) => game.pointerMove(e.clientX, e.clientY, e.pointerType === 'mouse')}
           onPointerUp={() => game.pointerUp()}
@@ -120,7 +127,7 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
           <canvas ref={canvas} aria-label="Snooker table: press and drag to aim" />
           {/* Message lane: sits above the table so tips and call-outs never cover play. */}
           <div className="lane">
-            <span className={`hint${toast.show || hud.busy ? ' hide' : ''}${hud.inHand ? ' hot' : ''}`}>{hint}</span>
+            <span className={`hint${toast.show || hud.busy ? ' hide' : ''}${waiting ? ' think' : hud.inHand ? ' hot' : ''}`} aria-live="polite">{hint}</span>
             <Toast state={toast} />
           </div>
         </div>
@@ -141,7 +148,7 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
           <span className="pill">On <b><BallChip on={hud.on} />{ballOnLabel(hud.on)}</b></span>
           <span className="pill">Left <b>{hud.remaining}</b></span>
         </div>
-        {!compact && hud.inHand && !hud.busy && (
+        {!compact && hud.inHand && !hud.busy && !waiting && (
           <button className="btn pri place" onClick={() => game.placeCueBall()}>Place ball</button>
         )}
         {compact && (
@@ -149,7 +156,7 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
             {spin}
             <div className="dock-main">
               {wheel}
-              {hud.inHand && !hud.busy
+              {hud.inHand && !hud.busy && !waiting
                 ? <button className="btn pri place dock-place" onClick={() => game.placeCueBall()}>Place ball</button>
                 : power}
             </div>

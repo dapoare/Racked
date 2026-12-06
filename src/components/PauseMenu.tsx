@@ -1,9 +1,10 @@
-import { useSyncExternalStore } from 'react';
-import type { Game } from '../game/engine';
+import { updateSettings, useSettings } from '../game/settings';
 import Overlay from './Overlay';
 
 interface Props {
-  game: Game;
+  online: boolean;
+  /** Same device: whose frame a concede gives away. */
+  concedeName: string | null;
   onClose: () => void;
   onRules: () => void;
   onRestart: () => void;
@@ -11,19 +12,19 @@ interface Props {
   onQuit: () => void;
 }
 
-export default function PauseMenu({ game, onClose, onRules, onRestart, onConcede, onQuit }: Props) {
-  const hud = useSyncExternalStore(game.subscribe, game.getHud);
-  const muted = hud?.muted ?? false;
+export default function PauseMenu({ online, concedeName, onClose, onRules, onRestart, onConcede, onQuit }: Props) {
+  const s = useSettings();
   return (
     <Overlay onDismiss={onClose}>
-      <h2>Paused</h2>
+      <h2>{online ? 'Menu' : 'Paused'}</h2>
+      {online && <p className="lead">The game keeps running for your opponent.</p>}
       <div className="menu">
-        <button className="btn pri" onClick={onClose}>Resume</button>
-        <button className="btn" onClick={onRestart}>Restart frame</button>
+        <button className="btn pri" onClick={onClose}>{online ? 'Back to the table' : 'Resume'}</button>
+        {!online && <button className="btn" onClick={onRestart}>Restart frame</button>}
         <button className="btn" onClick={onRules}>How to play</button>
-        <button className="btn" onClick={() => game.toggleMute()} aria-pressed={!muted}>Sound: {muted ? 'off' : 'on'}</button>
-        <button className="btn warn" onClick={onConcede}>Concede frame{hud ? ` (${hud.names[hud.turn]})` : ''}</button>
-        <button className="btn" onClick={onQuit}>Quit to main menu</button>
+        <button className="btn" onClick={() => updateSettings({ sound: !s.sound })} aria-pressed={s.sound}>Sound: {s.sound ? 'on' : 'off'}</button>
+        <button className="btn warn" onClick={onConcede}>{online ? 'Concede this frame' : `Concede frame${concedeName ? ` (${concedeName})` : ''}`}</button>
+        <button className="btn" onClick={onQuit}>{online ? 'Leave game' : 'Quit to main menu'}</button>
       </div>
     </Overlay>
   );

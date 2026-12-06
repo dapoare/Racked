@@ -25,6 +25,7 @@ export interface Ball {
 export interface Match {
   names: [string, string];
   avatars: [number, number];
+  cues: [string, string];
   theme: string;
   bestOf: number;
   frames: [number, number];
@@ -64,6 +65,8 @@ export interface Flash {
 export interface MatchConfig {
   names: [string, string];
   avatars: [number, number];
+  /** Cue skin id per player. */
+  cues: [string, string];
   theme: string;
   bestOf: number;
   breaker: Player;

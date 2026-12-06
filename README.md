@@ -1,7 +1,10 @@
 # RACKED
 
-Head-to-head snooker for two players on one device. React + TypeScript + Vite; the table is drawn on a canvas.
+Head-to-head snooker for two players, online with a 5-digit invite code or on one device. React + TypeScript + Vite; the table is drawn on a canvas.
 
+- Play online: one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Peer-to-peer via PeerJS; while you wait you see the opponent's cue move and "{name} is thinking…"
+- Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins
+- Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
 - Animated intro: the break, every ball potted, then the logo bursts in
 - Pick avatars and one of eight table styles (Classic, Tournament, Crimson, Neon Night, Royal, Arctic, Carbon, Sunset)
 - Controls: drag the table to aim, fine-aim wheel, pull-and-release power bar, drag-to-set spin; hold Space to charge on desktop
@@ -30,8 +33,13 @@ src/
     render.ts      canvas drawing: table, balls, aim guide, cue
     view.ts        fits the table to the canvas (turns upright on tall screens)
     audio.ts       synthesised sound effects
-    engine.ts      Game class: match state, loop, input; React reads it via useSyncExternalStore
-  components/      Home, Setup, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
+    cues.ts        cue skins (gradient + strike pitch)
+    settings.ts    saved player settings (localStorage), useSettings hook
+    engine.ts      Game class: match state, loop, input, online turns; React reads it via useSyncExternalStore
+  net/
+    link.ts        PeerJS connection: host with a 5-digit code, join, heartbeat, disconnect detection
+    protocol.ts    messages exchanged during an online match
+  components/      Home, Lobby (online), Setup (same device), Settings, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
 ```
 
 ## Tuning feel
@@ -39,6 +47,14 @@ src/
 Everything that changes how shots feel lives in `PHYS` in `src/game/constants.ts`:
 cloth friction, cushion and ball bounce, maximum shot speed, and how strongly spin acts.
 Pocket size is set by `CM`, `MM` and `CAPTURE` in the same file.
+
+## Online play
+
+The host is player 1 and picks the match length; the table style comes from the host's settings.
+Both devices simulate each shot from the same start position with a fixed physics step; the shooter's
+device then sends the authoritative result (score, fouls, ball positions), so the two tables can't drift apart.
+Connections are brokered by the free public PeerJS server (0.peerjs.com); game data then flows directly between
+the two browsers. If either player leaves or the connection drops for 12 seconds, the other sees "left the game".
 
 ## Rules simplifications
 

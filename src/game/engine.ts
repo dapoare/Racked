@@ -1,11 +1,14 @@
-import { Sfx } from './audio';
+import type { GameMsg, NetToast } from '../net/protocol';
+import { sfx } from './audio';
 import { CUE_PULL, PHYS, R } from './constants';
+import { cueById } from './cues';
 import { step } from './physics';
 import { drawScene, FLASH_MS, SINK_MS } from './render';
 import { remaining, resolveShot } from './rules';
+import { getSettings } from './settings';
 import { placeInD, rack } from './table';
 import { themeById, type TableTheme } from './themes';
-import type { BallOn, Flash, FrameResult, Match, MatchConfig, Player, Shot, Sink } from './types';
+import type { Ball, BallOn, Flash, FrameResult, Match, MatchConfig, Player, Shot, Sink } from './types';
 import { fitCanvas, toTable, type View } from './view';
 
 export interface Hud {
@@ -23,30 +26,53 @@ export interface Hud {
   charging: boolean;
   power: number;
   spin: { x: number; y: number };
-  muted: boolean;
+  /** Online: which player this device is. null in a same-device match. */
+  me: Player | null;
+  /** This device may act now (always true offline, except while busy). */
+  myTurn: boolean;
 }
 
-export type GameEvent = { kind: 'toast'; msg: string; tone?: 'foul' | 'good' };
+export type GameEvent =
+  | { kind: 'toast'; msg: string; tone?: 'foul' | 'good' }
+  /** Online: the opponent moved on from the frame-over screen. */
+  | { kind: 'next' };
+
+export interface NetPort {
+  me: Player;
+  send: (m: GameMsg) => void;
+}
+
+/** Physics runs in fixed slices so both players' devices simulate a shot identically. */
+const FIXED = 1 / 240;
+const AIM_SEND_MS = 50;
+/** How long a viewer keeps animating its own copy of a shot after the shooter's result arrives. */
+const STATE_GRACE_MS = 1500;
+
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
 export class Game {
   match: Match | null = null;
-  /** Set by the UI while a menu is open; freezes the simulation and input. */
+  /** Set by the UI while a menu is open in a same-device match; freezes the simulation and input. */
   paused = false;
   onEvent: (e: GameEvent) => void = () => {};
   onFrameEnd: (r: FrameResult) => void = () => {};
 
-  private sfx = new Sfx();
+  private net: NetPort | null = null;
   private theme: TableTheme = themeById(undefined);
   private canvas: HTMLCanvasElement | null = null;
   private view: View | null = null;
   private ro: ResizeObserver | null = null;
   private raf = 0;
   private last = 0;
+  private acc = 0;
   private dirty = true;
 
   private aim = { a: 0, gap: 0 };
+  /** Online viewer: where the opponent's cue is heading; the drawn cue eases toward it. */
+  private aimTarget: { a: number; gap: number } | null = null;
   private power = 0;
   private charging = false;
+  private chargeTick = 0;
   private spin = { x: 0, y: 0 };
   private stroke: { t0: number; dur: number; from: number } | null = null;
   private sim = false;
@@ -54,6 +80,12 @@ export class Game {
   private sink: Sink[] = [];
   private flashes: Flash[] = [];
   private drag: 'aim' | 'hand' | null = null;
+  /** Frame over: ignore play until the next frame starts. */
+  private over = false;
+  private frameNo = 0;
+  private aimSentAt = 0;
+  private aimSent = '';
+  private pending: { msg: Extract<GameMsg, { t: 'state' }>; at: number } | null = null;
 
   private listeners = new Set<() => void>();
   private hud: Hud | null = null;
@@ -70,11 +102,115 @@ export class Game {
     this.hud = m && {
       names: m.names, avatars: m.avatars, scores: [...m.scores], frames: [...m.frames], bestOf: m.bestOf,
       turn: m.turn, brk: m.brk, on: m.on, remaining: remaining(m), inHand: m.inHand,
-      busy: this.sim || !!this.stroke, charging: this.charging, power: this.power, spin: { ...this.spin }, muted: this.sfx.muted,
+      busy: this.sim || !!this.stroke, charging: this.charging, power: this.power, spin: { ...this.spin },
+      me: this.net ? this.net.me : null, myTurn: this.mine(),
     };
     this.listeners.forEach((f) => f());
   }
   private toast(msg: string, tone?: 'foul' | 'good') { this.onEvent({ kind: 'toast', msg, tone }); }
+
+  /* ---------- online ---------- */
+  /** Connect the engine to an opponent (or pass null for a same-device match). Call before startMatch. */
+  setNet(net: NetPort | null) { this.net = net; }
+  get online() { return !!this.net; }
+  /** This device controls the current turn. */
+  private mine() {
+    const m = this.match;
+    return !!m && !this.over && (!this.net || m.turn === this.net.me);
+  }
+
+  /** A message from the opponent. */
+  receive(msg: GameMsg) {
+    const m = this.match;
+    if (!m || !this.net) return;
+    switch (msg.t) {
+      case 'aim': {
+        if (this.mine() || this.sim || this.stroke || this.over) return;
+        this.aimTarget = { a: msg.a, gap: msg.gap };
+        if (msg.hand) {
+          const c = m.balls[0];
+          c.x = msg.x; c.y = msg.y; c.off = false;
+          m.inHand = true;
+        }
+        this.dirty = true;
+        break;
+      }
+      case 'placed': {
+        if (this.mine() || this.over) return;
+        const c = m.balls[0];
+        c.x = msg.x; c.y = msg.y; c.off = false;
+        m.inHand = false;
+        this.dirty = true;
+        this.emit();
+        break;
+      }
+      case 'shot': {
+        if (this.mine() || this.sim || this.over) return;
+        m.balls = clone(msg.balls);
+        m.inHand = false;
+        this.aimTarget = null;
+        this.aim.a = msg.a;
+        this.power = msg.power;
+        this.spin = { ...msg.spin };
+        this.strike();
+        break;
+      }
+      case 'state': {
+        if (this.mine() || this.over) return;
+        if (this.sim || this.stroke) this.pending = { msg, at: performance.now() };
+        else this.applyState(msg);
+        break;
+      }
+      case 'concede':
+        if (!this.over) this.endFrame(msg.by === 0 ? 1 : 0, 'concede');
+        break;
+      case 'next':
+        if (this.over && msg.after === this.frameNo) {
+          this.advance();
+          this.onEvent({ kind: 'next' });
+        }
+        break;
+    }
+  }
+
+  /** The shooter's result has arrived: take it as the truth. */
+  private applyState(msg: Extract<GameMsg, { t: 'state' }>) {
+    const m = this.match;
+    if (!m) return;
+    this.pending = null;
+    this.sim = false;
+    this.stroke = null;
+    this.shot = null;
+    const turnBefore = m.turn;
+    Object.assign(m, clone(msg.m));
+    this.aim.gap = 0;
+    this.aimTarget = null;
+    this.dirty = true;
+    this.cues(msg.toasts, turnBefore);
+    if (msg.end) { this.endFrame(msg.end.winner, msg.end.how, false); return; }
+    this.emit();
+  }
+
+  /** Show the shot's call-outs and play the matching sound. */
+  private cues(toasts: NetToast[], turnBefore: Player) {
+    const m = this.match!;
+    for (const t of toasts) this.toast(t.msg, t.tone);
+    if (toasts.some((t) => t.tone === 'foul')) sfx.foul();
+    else if (toasts.some((t) => t.tone === 'good')) sfx.cheer(m.brk >= 100);
+    else if (m.turn !== turnBefore) sfx.turn();
+  }
+
+  private sendAim(now: number) {
+    const m = this.match;
+    if (!this.net || !m || !this.mine() || this.sim || this.stroke) return;
+    if (now - this.aimSentAt < AIM_SEND_MS) return;
+    const c = m.balls[0];
+    const key = `${this.aim.a.toFixed(4)}|${this.aim.gap.toFixed(0)}|${c.x.toFixed(0)}|${c.y.toFixed(0)}|${m.inHand}`;
+    if (key === this.aimSent) return;
+    this.aimSent = key;
+    this.aimSentAt = now;
+    this.net.send({ t: 'aim', a: this.aim.a, gap: this.aim.gap, x: c.x, y: c.y, hand: m.inHand });
+  }
 
   /* ---------- canvas lifecycle ---------- */
   attach(canvas: HTMLCanvasElement) {
@@ -101,17 +237,24 @@ export class Game {
   /* ---------- match flow ---------- */
   startMatch(cfg: MatchConfig) {
     this.theme = themeById(cfg.theme);
+    this.frameNo = 0;
     this.match = {
-      names: cfg.names, avatars: cfg.avatars, theme: cfg.theme, bestOf: cfg.bestOf, frames: [0, 0], highBreak: [0, 0],
+      names: cfg.names, avatars: cfg.avatars, cues: cfg.cues, theme: cfg.theme, bestOf: cfg.bestOf, frames: [0, 0], highBreak: [0, 0],
       breaker: cfg.breaker, turn: cfg.breaker, scores: [0, 0], brk: 0, on: 'red', balls: rack(), inHand: true,
     };
     this.newFrame();
-    this.toast(`${cfg.names[cfg.breaker]} to break`);
+    this.toast(this.breakMsg());
+  }
+  private breakMsg() {
+    const m = this.match!;
+    return this.net && m.breaker === this.net.me ? 'You break first' : `${m.names[m.breaker]} to break`;
   }
   private newFrame() {
     const m = this.match;
     if (!m) return;
     this.halt();
+    this.over = false;
+    this.frameNo++;
     m.balls = rack();
     m.scores = [0, 0];
     m.brk = 0;
@@ -123,25 +266,37 @@ export class Game {
     this.dirty = true;
     this.emit();
   }
+  /** Same-device only. */
   restartFrame() {
+    if (this.net) return;
     this.newFrame();
     this.toast('Frame restarted');
   }
+  /** Same device: the player at the table concedes. Online: this device's player concedes. */
   concede() {
     const m = this.match;
-    if (m) this.endFrame(m.turn === 0 ? 1 : 0, 'concede');
+    if (!m || this.over) return;
+    const by: Player = this.net ? this.net.me : m.turn;
+    this.net?.send({ t: 'concede', by });
+    this.endFrame(by === 0 ? 1 : 0, 'concede');
   }
   /** After a frame result: next frame, or a rematch if the match was won. */
   nextFrame() {
+    if (!this.match || !this.over) return;
+    this.net?.send({ t: 'next', after: this.frameNo });
+    this.advance();
+  }
+  private advance() {
     const m = this.match;
     if (!m) return;
     if (Math.max(...m.frames) > m.bestOf / 2) { m.frames = [0, 0]; m.highBreak = [0, 0]; }
     m.breaker = m.breaker === 0 ? 1 : 0;
     this.newFrame();
-    this.toast(`${m.names[m.breaker]} to break`);
+    this.toast(this.breakMsg());
   }
   quit() {
     this.halt();
+    this.net = null;
     this.match = null;
     this.emit();
   }
@@ -153,15 +308,22 @@ export class Game {
     this.drag = null;
     this.shot = null;
     this.charging = false;
+    this.pending = null;
+    this.aimTarget = null;
+    this.acc = 0;
   }
-  private endFrame(winner: Player, how: FrameResult['how']) {
+  /** `count` is false when the frame tally already came from the opponent's state. */
+  private endFrame(winner: Player, how: FrameResult['how'], count = true) {
     const m = this.match;
     if (!m) return;
     this.halt();
-    m.frames[winner]++;
+    this.over = true;
+    if (count) m.frames[winner]++;
     this.emit();
+    const matchWon = m.frames[winner] > m.bestOf / 2;
+    if (!this.net || winner === this.net.me) sfx.win(); else sfx.turn();
     this.onFrameEnd({
-      winner, how, matchWon: m.frames[winner] > m.bestOf / 2, names: m.names, avatars: m.avatars, scores: [...m.scores],
+      winner, how, matchWon, names: m.names, avatars: m.avatars, scores: [...m.scores],
       frames: [...m.frames], highBreak: [...m.highBreak], bestOf: m.bestOf,
     });
   }
@@ -169,7 +331,7 @@ export class Game {
   /* ---------- controls ---------- */
   private canShoot() {
     const m = this.match;
-    return !!m && !m.inHand && !this.sim && !this.stroke && !this.paused;
+    return !!m && this.mine() && !m.inHand && !this.sim && !this.stroke && !this.paused;
   }
   private setPower(p: number) {
     this.power = Math.max(0, Math.min(1, p));
@@ -180,25 +342,28 @@ export class Game {
   /** Power bar or held key is being pulled back. p: 0..1 */
   charge(p: number) {
     if (!this.canShoot()) return;
+    sfx.unlock();
     this.charging = true;
+    const tick = Math.floor(p * 10);
+    if (tick !== this.chargeTick) { if (tick > this.chargeTick) sfx.charge(p); this.chargeTick = tick; }
     this.setPower(p);
   }
   /** Power bar let go: strike if there is enough power, otherwise cancel. */
   release() {
     if (!this.charging) return;
     this.charging = false;
-    if (this.power > 0.03 && this.canShoot()) this.strike();
-    else this.setPower(0);
+    this.chargeTick = 0;
+    if (this.power > 0.03 && this.canShoot()) {
+      this.net?.send({ t: 'shot', a: this.aim.a, power: this.power, spin: { ...this.spin }, balls: clone(this.match!.balls) });
+      this.strike();
+    } else this.setPower(0);
   }
   /** x: side (−1 left .. 1 right), y: −1 top (follow) .. 1 bottom (screw). */
   setSpin(x: number, y: number) {
+    if (!this.mine()) return;
     const l = Math.hypot(x, y);
     if (l > 0.75) { x *= 0.75 / l; y *= 0.75 / l; }
     this.spin = { x, y };
-    this.emit();
-  }
-  toggleMute() {
-    this.sfx.muted = !this.sfx.muted;
     this.emit();
   }
   /** Fine aim (wheel, keys, mouse wheel). */
@@ -210,14 +375,16 @@ export class Game {
   /** Confirm the cue ball's position when it is in hand. */
   placeCueBall() {
     const m = this.match;
-    if (!m || !m.inHand || this.sim) return;
+    if (!m || !m.inHand || this.sim || !this.mine()) return;
     m.inHand = false;
+    const c = m.balls[0];
+    this.net?.send({ t: 'placed', x: c.x, y: c.y });
     this.dirty = true;
     this.emit();
   }
   private strike() {
-    this.sfx.unlock();
-    this.stroke = { t0: performance.now(), dur: 80 + this.power * 50, from: this.aim.gap };
+    sfx.unlock();
+    this.stroke = { t0: performance.now(), dur: 80 + this.power * 50, from: this.aim.gap || this.power * CUE_PULL };
     this.emit();
   }
   private launch() {
@@ -230,7 +397,8 @@ export class Game {
     c.side = this.spin.x;
     this.shot = { on: m.on, pots: [], first: null };
     this.sim = true;
-    this.sfx.strike(this.power);
+    this.acc = 0;
+    sfx.strike(this.power, cueById(m.cues[m.turn]).tone);
     this.spin = { x: 0, y: 0 };
     this.power = 0;
     this.emit();
@@ -255,7 +423,8 @@ export class Game {
   /** Press on the table: aim at the point (or move the cue ball when in hand). Returns true to capture the pointer. */
   pointerDown(cx: number, cy: number) {
     const m = this.match, p = this.point(cx, cy);
-    if (!m || !p || this.sim || this.stroke || this.paused || this.charging) return false;
+    if (!m || !p || !this.mine() || this.sim || this.stroke || this.paused || this.charging) return false;
+    sfx.unlock();
     if (m.inHand) { this.moveCue(p.x, p.y); this.drag = 'hand'; return true; }
     this.aimAt(p.x, p.y);
     this.drag = 'aim';
@@ -263,7 +432,7 @@ export class Game {
   }
   pointerMove(cx: number, cy: number, isMouse: boolean) {
     const m = this.match;
-    if (!m || this.sim || this.stroke || this.paused) return;
+    if (!m || !this.mine() || this.sim || this.stroke || this.paused) return;
     const p = this.point(cx, cy);
     if (!p) return;
     if (this.drag === 'aim') this.aimAt(p.x, p.y);
@@ -280,7 +449,19 @@ export class Game {
   private tick = (now: number) => {
     const elapsed = Math.min(0.1, (now - (this.last || now)) / 1000);
     this.last = now;
-    this.sfx.frame();
+    sfx.frame();
+
+    // Online viewer: ease the opponent's cue toward its latest reported aim.
+    if (this.aimTarget && !this.stroke && !this.sim) {
+      let da = this.aimTarget.a - this.aim.a;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      const k = 1 - Math.exp(-elapsed * 18);
+      if (Math.abs(da) > 1e-5 || Math.abs(this.aimTarget.gap - this.aim.gap) > 0.5) {
+        this.aim.a += da * k;
+        this.aim.gap += (this.aimTarget.gap - this.aim.gap) * k;
+        this.dirty = true;
+      }
+    }
 
     if (this.stroke) {
       const t = (now - this.stroke.t0) / this.stroke.dur;
@@ -290,65 +471,85 @@ export class Game {
     }
 
     if (this.sim && !this.paused && this.match) {
-      // Step on real elapsed time (in 1/60 s slices) so a slow frame rate doesn't turn into slow motion.
-      let left = elapsed, moving = true;
-      do {
-        const h = Math.min(1 / 60, left);
-        left -= h;
-        moving = this.stepOnce(h, now);
-      } while (left > 1e-4 && moving);
+      // Fixed slices: identical on both devices, and real time is kept so a slow frame rate isn't slow motion.
+      this.acc += elapsed;
+      let moving = true;
+      while (this.acc >= FIXED && moving) {
+        this.acc -= FIXED;
+        moving = this.stepOnce(FIXED, now);
+      }
       this.dirty = true;
       if (!moving && this.sink.every((s) => now - s.t0 >= SINK_MS)) this.settle();
     }
+
+    if (this.pending && now - this.pending.at > STATE_GRACE_MS) this.applyState(this.pending.msg);
 
     if (this.sink.length || this.flashes.length) {
       this.dirty = true;
       this.sink = this.sink.filter((s) => now - s.t0 < SINK_MS);
       this.flashes = this.flashes.filter((f) => now - f.t0 < FLASH_MS);
     }
-    if (this.dirty) { this.render(); this.dirty = false; }
+    if (this.dirty) { this.render(); this.dirty = false; this.sendAim(now); }
     this.raf = requestAnimationFrame(this.tick);
   };
 
   private stepOnce(h: number, now: number) {
     return step(this.match!.balls, h, {
-      clack: (s) => this.sfx.clack(s),
-      cushion: (s) => this.sfx.cushion(s),
+      clack: (s) => sfx.clack(s),
+      cushion: (s) => sfx.cushion(s),
       contact: (b) => { if (this.shot && !this.shot.first) this.shot.first = b.c; },
-      pot: (b, [tx, ty]) => {
+      pot: (b: Ball, [tx, ty]) => {
         this.sink.push({ c: b.c, x: b.x, y: b.y, tx, ty, t0: now });
         this.flashes.push({ x: tx, y: ty, c: b.c, t0: now });
         this.shot?.pots.push(b.c);
-        this.sfx.pot();
+        sfx.pot();
       },
     });
   }
 
-  /** All balls have stopped: apply the rules. */
+  /** All balls have stopped: apply the rules (the shooter's device decides online). */
   private settle() {
     const m = this.match, shot = this.shot;
     this.sim = false;
     this.shot = null;
     if (!m || !shot) return;
     this.aim.gap = 0;
+    this.dirty = true;
+
+    if (!this.mine()) {
+      // Online viewer: wait for the shooter's result.
+      if (this.pending) this.applyState(this.pending.msg);
+      else this.emit();
+      return;
+    }
+
     const brkBefore = m.brk, turnBefore = m.turn;
     const out = resolveShot(m, shot);
-    if (out.kind === 'frameOver') { this.endFrame(out.winner, 'black'); return; }
-    if (out.message) this.toast(out.message, out.message.startsWith('Foul') ? 'foul' : undefined);
-    else if (m.turn === turnBefore && m.brk >= 20 && Math.floor(m.brk / 10) > Math.floor(brkBefore / 10)) {
-      this.toast(m.brk >= 100 ? `Century! Break of ${m.brk}` : `Break of ${m.brk}`, 'good');
+    const toasts: NetToast[] = [];
+    if (out.kind !== 'frameOver') {
+      if (out.message) toasts.push({ msg: out.message, tone: out.message.startsWith('Foul') ? 'foul' : undefined });
+      else if (m.turn === turnBefore && m.brk >= 20 && Math.floor(m.brk / 10) > Math.floor(brkBefore / 10)) {
+        toasts.push({ msg: m.brk >= 100 ? `Century! Break of ${m.brk}` : `Break of ${m.brk}`, tone: 'good' });
+      }
     }
-    this.dirty = true;
+    const end = out.kind === 'frameOver' ? { winner: out.winner, how: 'black' as const } : undefined;
+    if (end) m.frames[end.winner]++;
+    this.net?.send({ t: 'state', m: clone(m), toasts, end });
+    if (end) { this.endFrame(end.winner, end.how, false); return; }
+    this.cues(toasts, turnBefore);
     this.emit();
   }
 
   private render() {
     const m = this.match;
     if (!this.canvas || !this.view || !m) return;
+    const guide = getSettings().guide;
     drawScene(this.canvas, this.view, m.balls, {
       theme: this.theme,
+      cue: cueById(m.cues[m.turn]),
       aim: this.sim || m.inHand ? null : this.aim,
-      guide: !this.stroke,
+      // The opponent's guide is hidden online: you see their cue, not their line.
+      guide: !this.stroke && this.mine() && guide !== 'off' ? guide : false,
       sink: this.sink,
       flashes: this.flashes,
       hand: m.inHand && !this.sim,

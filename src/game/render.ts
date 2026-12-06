@@ -1,4 +1,5 @@
 import { BAULK, CM, COL, CUSH, DR, H, MM, POCKETS, R, RAIL, SPOT, W } from './constants';
+import { CUES, type CueSkin } from './cues';
 import { castAim } from './physics';
 import { THEMES, type TableTheme } from './themes';
 import type { Ball, Flash, Sink } from './types';
@@ -10,8 +11,10 @@ export interface DrawOptions {
   flashes?: Flash[];
   /** Cue angle and how far it is drawn back (mm). Omit to hide the cue. */
   aim?: { a: number; gap: number } | null;
-  /** Show the dotted aiming guide and ghost ball. */
-  guide?: boolean;
+  /** Aiming guide: 'full' adds the object-ball and cue-ball paths; 'short' is the line and ghost ball only. */
+  guide?: 'full' | 'short' | false;
+  /** Skin of the cue being drawn. */
+  cue?: CueSkin;
   /** Balls dropping into pockets. */
   sink?: Sink[];
   /** Ball in hand: highlight the D and ring the cue ball. */
@@ -98,7 +101,7 @@ function drawTable(x: CanvasRenderingContext2D, v: View, hand: boolean, t: Table
   }
 }
 
-function drawGuide(x: CanvasRenderingContext2D, v: View, balls: Ball[], a: number) {
+function drawGuide(x: CanvasRenderingContext2D, v: View, balls: Ball[], a: number, full: boolean) {
   const c = balls[0], dx = Math.cos(a), dy = Math.sin(a), hit = castAim(balls, a), lw = (1.6 * v.d) / v.k;
   x.lineWidth = lw;
   x.setLineDash([(9 * v.d) / v.k, (7 * v.d) / v.k]);
@@ -106,7 +109,7 @@ function drawGuide(x: CanvasRenderingContext2D, v: View, balls: Ball[], a: numbe
   x.beginPath(); x.moveTo(c.x + dx * R, c.y + dy * R); x.lineTo(hit.x, hit.y); x.stroke();
   x.setLineDash([]);
   x.beginPath(); x.arc(hit.x, hit.y, R, 0, Math.PI * 2); x.stroke();
-  if (hit.hit) {
+  if (hit.hit && full) {
     const b = hit.hit, nx = (b.x - hit.x) / (2 * R), ny = (b.y - hit.y) / (2 * R);
     // object ball path
     x.strokeStyle = '#ffd23f'; x.lineWidth = lw * 1.8; x.lineCap = 'round';
@@ -146,20 +149,16 @@ function drawBalls(x: CanvasRenderingContext2D, v: View, balls: Ball[], sink: Si
   x.globalAlpha = 1;
 }
 
-function drawCue(x: CanvasRenderingContext2D, v: View, c: Ball, a: number, pull: number) {
+function drawCue(x: CanvasRenderingContext2D, v: View, c: Ball, a: number, pull: number, skin: CueSkin) {
   const dir = { x: Math.cos(a), y: Math.sin(a) }, n = { x: -dir.y, y: dir.x };
   const gap = R + 10 + pull, L = 1460, w0 = 5.6, w1 = 15;
   const t0 = { x: c.x - dir.x * gap, y: c.y - dir.y * gap };
   const t1 = { x: c.x - dir.x * (gap + L), y: c.y - dir.y * (gap + L) };
   x.save();
-  x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 10 * v.d; x.shadowOffsetX = 8 * v.d; x.shadowOffsetY = 14 * v.d;
+  if (skin.glow) { x.shadowColor = skin.glow; x.shadowBlur = 22 * v.d; }
+  else { x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 10 * v.d; x.shadowOffsetX = 8 * v.d; x.shadowOffsetY = 14 * v.d; }
   const g = x.createLinearGradient(t0.x, t0.y, t1.x, t1.y);
-  // chalked tip, ivory ferrule, ash shaft, brass joint, ebony butt
-  const stops: [number, string][] = [
-    [0, '#3f86c4'], [0.007, '#3f86c4'], [0.007, '#f3ecdc'], [0.022, '#f3ecdc'], [0.022, '#e7cd9b'], [0.6, '#c9995c'],
-    [0.6, '#c8a24a'], [0.612, '#c8a24a'], [0.612, '#3a2216'], [0.95, '#1d120c'], [0.95, '#0d0d0d'], [1, '#0d0d0d'],
-  ];
-  for (const [o, col] of stops) g.addColorStop(o, col);
+  for (const [o, col] of skin.stops) g.addColorStop(o, col);
   x.fillStyle = g;
   x.beginPath();
   x.moveTo(t0.x + n.x * w0, t0.y + n.y * w0); x.lineTo(t1.x + n.x * w1, t1.y + n.y * w1);
@@ -178,7 +177,7 @@ export function drawScene(cv: HTMLCanvasElement, v: View, balls: Ball[], o: Draw
   setWorld(x, v.m);
   drawTable(x, v, !!o.hand, o.theme ?? THEMES[0]);
   const cue = balls[0], aim = !cue || cue.off ? null : o.aim;
-  if (aim && o.guide) drawGuide(x, v, balls, aim.a);
+  if (aim && o.guide) drawGuide(x, v, balls, aim.a, o.guide === 'full');
   x.setTransform(1, 0, 0, 1, 0, 0);
   const now = performance.now();
   for (const f of o.flashes ?? []) {
@@ -197,5 +196,5 @@ export function drawScene(cv: HTMLCanvasElement, v: View, balls: Ball[], o: Draw
     x.strokeStyle = 'rgba(255,255,255,.7)'; x.lineWidth = 1.5 * v.d; x.setLineDash([4 * v.d, 4 * v.d]);
     x.beginPath(); x.arc(p.x, p.y, R * v.k * 1.7, 0, Math.PI * 2); x.stroke(); x.setLineDash([]);
   }
-  if (aim) { setWorld(x, v.m); drawCue(x, v, cue, aim.a, aim.gap); }
+  if (aim) { setWorld(x, v.m); drawCue(x, v, cue, aim.a, aim.gap, o.cue ?? CUES[0]); }
 }
