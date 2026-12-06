@@ -1,5 +1,6 @@
 import type { GameMsg, NetToast } from '../net/protocol';
 import { sfx } from './audio';
+import { planShot, type BotLevel, type BotPlan } from './bot';
 import { CUE_PULL, PHYS, R } from './constants';
 import { cueById } from './cues';
 import { step } from './physics';
@@ -49,6 +50,7 @@ const AIM_SEND_MS = 50;
 const STATE_GRACE_MS = 1500;
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const angleGap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
 export class Game {
   match: Match | null = null;
@@ -58,6 +60,8 @@ export class Game {
   onFrameEnd: (r: FrameResult) => void = () => {};
 
   private net: NetPort | null = null;
+  private bot: { p: Player; level: BotLevel } | null = null;
+  private botState: { phase: 'think' | 'aim' | 'pull'; at: number; plan?: BotPlan } | null = null;
   private theme: TableTheme = themeById(undefined);
   private canvas: HTMLCanvasElement | null = null;
   private view: View | null = null;
@@ -103,7 +107,7 @@ export class Game {
       names: m.names, avatars: m.avatars, scores: [...m.scores], frames: [...m.frames], bestOf: m.bestOf,
       turn: m.turn, brk: m.brk, on: m.on, remaining: remaining(m), inHand: m.inHand,
       busy: this.sim || !!this.stroke, charging: this.charging, power: this.power, spin: { ...this.spin },
-      me: this.net ? this.net.me : null, myTurn: this.mine(),
+      me: this.human(), myTurn: this.mine(),
     };
     this.listeners.forEach((f) => f());
   }
@@ -112,11 +116,26 @@ export class Game {
   /* ---------- online ---------- */
   /** Connect the engine to an opponent (or pass null for a same-device match). Call before startMatch. */
   setNet(net: NetPort | null) { this.net = net; }
+  /** Let the computer play player `p` (or pass null for no bot). Call before startMatch. */
+  setBot(level: BotLevel | null, p: Player = 1) { this.bot = level === null ? null : { p, level }; }
   get online() { return !!this.net; }
-  /** This device controls the current turn. */
+  /** Which player the person at this device is, when there is exactly one. */
+  private human(): Player | null {
+    if (this.net) return this.net.me;
+    if (this.bot) return this.bot.p === 0 ? 1 : 0;
+    return null;
+  }
+  /** The person at this device may act now. */
   private mine() {
     const m = this.match;
-    return !!m && !this.over && (!this.net || m.turn === this.net.me);
+    if (!m || this.over) return false;
+    if (this.net) return m.turn === this.net.me;
+    return !this.bot || m.turn !== this.bot.p;
+  }
+  /** This device decides the result of the current shot (everything but an online opponent's turn). */
+  private authority() {
+    const m = this.match;
+    return !!m && (!this.net || m.turn === this.net.me);
   }
 
   /** A message from the opponent. */
@@ -247,7 +266,7 @@ export class Game {
   }
   private breakMsg() {
     const m = this.match!;
-    return this.net && m.breaker === this.net.me ? 'You break first' : `${m.names[m.breaker]} to break`;
+    return m.breaker === this.human() ? 'You break first' : `${m.names[m.breaker]} to break`;
   }
   private newFrame() {
     const m = this.match;
@@ -276,7 +295,7 @@ export class Game {
   concede() {
     const m = this.match;
     if (!m || this.over) return;
-    const by: Player = this.net ? this.net.me : m.turn;
+    const by: Player = this.human() ?? m.turn;
     this.net?.send({ t: 'concede', by });
     this.endFrame(by === 0 ? 1 : 0, 'concede');
   }
@@ -310,6 +329,7 @@ export class Game {
     this.charging = false;
     this.pending = null;
     this.aimTarget = null;
+    this.botState = null;
     this.acc = 0;
   }
   /** `count` is false when the frame tally already came from the opponent's state. */
@@ -321,7 +341,8 @@ export class Game {
     if (count) m.frames[winner]++;
     this.emit();
     const matchWon = m.frames[winner] > m.bestOf / 2;
-    if (!this.net || winner === this.net.me) sfx.win(); else sfx.turn();
+    const me = this.human();
+    if (me === null || winner === me) sfx.win(); else sfx.turn();
     this.onFrameEnd({
       winner, how, matchWon, names: m.names, avatars: m.avatars, scores: [...m.scores],
       frames: [...m.frames], highBreak: [...m.highBreak], bestOf: m.bestOf,
@@ -482,6 +503,8 @@ export class Game {
       if (!moving && this.sink.every((s) => now - s.t0 >= SINK_MS)) this.settle();
     }
 
+    if (this.bot && this.match && this.match.turn === this.bot.p && !this.over && !this.sim && !this.stroke && !this.paused) this.botTick(now);
+
     if (this.pending && now - this.pending.at > STATE_GRACE_MS) this.applyState(this.pending.msg);
 
     if (this.sink.length || this.flashes.length) {
@@ -492,6 +515,44 @@ export class Game {
     if (this.dirty) { this.render(); this.dirty = false; this.sendAim(now); }
     this.raf = requestAnimationFrame(this.tick);
   };
+
+  /** The computer's turn: think, line up, draw the cue back, strike. */
+  private botTick(now: number) {
+    const m = this.match!, bot = this.bot!;
+    const s = this.botState;
+    if (!s) { this.botState = { phase: 'think', at: now + 650 + Math.random() * 700 }; this.emit(); return; }
+    if (s.phase === 'think') {
+      if (now < s.at) return;
+      const plan = planShot(m, bot.p, bot.level);
+      if (plan.place) {
+        const c = m.balls[0];
+        [c.x, c.y] = plan.place;
+        c.off = false;
+        m.inHand = false;
+      }
+      this.aimTarget = { a: plan.a, gap: 0 };
+      this.botState = { phase: 'aim', at: now, plan };
+      this.dirty = true;
+      this.emit();
+      return;
+    }
+    const plan = s.plan!;
+    if (s.phase === 'aim') {
+      if (now - s.at > 700 && angleGap(this.aim.a, plan.a) < 0.004) this.botState = { phase: 'pull', at: now, plan };
+      return;
+    }
+    const t = Math.min(1, (now - s.at) / 650);
+    this.aimTarget = { a: plan.a, gap: plan.power * CUE_PULL * (1 - (1 - t) ** 2) };
+    this.power = plan.power * t;
+    this.emit();
+    if (now - s.at < 900) return;
+    this.aimTarget = null;
+    this.aim.a = plan.a;
+    this.power = plan.power;
+    this.spin = { ...plan.spin };
+    this.botState = null;
+    this.strike();
+  }
 
   private stepOnce(h: number, now: number) {
     return step(this.match!.balls, h, {
@@ -516,7 +577,7 @@ export class Game {
     this.aim.gap = 0;
     this.dirty = true;
 
-    if (!this.mine()) {
+    if (!this.authority()) {
       // Online viewer: wait for the shooter's result.
       if (this.pending) this.applyState(this.pending.msg);
       else this.emit();

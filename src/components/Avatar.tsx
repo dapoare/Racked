@@ -96,7 +96,43 @@ function accessory(a: AvatarSpec) {
   }
 }
 
+const BOT_COLOURS = [['#3de07a', '#14532d'], ['#39d5ff', '#0c4a6e'], ['#ff3655', '#5f0f1c']];
+
+/** The computer opponent: a robot head whose colour shows its level. Eyes blink, antenna glows. */
+function BotAvatar({ level, size, className }: { level: number; size: number; className: string }) {
+  const [glow, deep] = BOT_COLOURS[Math.max(0, Math.min(2, level))];
+  const clip = useId();
+  return (
+    <svg className={`avatar bot-av ${className}`} width={size} height={size} viewBox="0 0 100 100" role="img" aria-label="Bot">
+      <defs><clipPath id={clip}><circle cx="50" cy="50" r="50" /></clipPath></defs>
+      <g clipPath={`url(#${clip})`}>
+        <rect width="100" height="100" fill={deep} />
+        <path d="M0 100 L100 0 L100 100Z" fill="#000" opacity=".18" />
+        <path d="M14 104 C16 84 30 76 50 76 C70 76 84 84 86 104Z" fill="#2a2f3d" />
+        <rect x="46" y="66" width="8" height="12" fill="#3a4052" />
+        <line x1="50" y1="24" x2="50" y2="12" stroke="#8b93a7" strokeWidth="3" />
+        <circle className="bot-antenna" cx="50" cy="11" r="5" fill={glow} />
+        <rect x="24" y="24" width="52" height="44" rx="12" fill="#d9dde6" />
+        <rect x="24" y="24" width="52" height="10" rx="5" fill="#fff" opacity=".5" />
+        <rect x="18" y="38" width="7" height="16" rx="3" fill="#8b93a7" />
+        <rect x="75" y="38" width="7" height="16" rx="3" fill="#8b93a7" />
+        <rect x="31" y="35" width="38" height="20" rx="8" fill="#141824" />
+        <g className="bot-eyes" fill={glow}>
+          <rect x="37" y="41" width="8" height="8" rx="3" />
+          <rect x="55" y="41" width="8" height="8" rx="3" />
+        </g>
+        <rect x="40" y="59" width="20" height="3.5" rx="1.75" fill="#8b93a7" />
+      </g>
+    </svg>
+  );
+}
+
 export default function Avatar({ id, size = 48, className = '' }: { id: number; size?: number; className?: string }) {
+  if (id >= 100) return <BotAvatar level={id - 100} size={size} className={className} />;
+  return <HumanAvatar id={id} size={size} className={className} />;
+}
+
+function HumanAvatar({ id, size, className }: { id: number; size: number; className: string }) {
   const a = AVATARS[((id % AVATARS.length) + AVATARS.length) % AVATARS.length];
   const clip = useId();
   const hair = hairParts(a);
@@ -130,4 +166,4 @@ export default function Avatar({ id, size = 48, className = '' }: { id: number; 
   );
 }
 
-export const avatarName = (id: number) => AVATARS[((id % AVATARS.length) + AVATARS.length) % AVATARS.length].name;
+export const avatarName = (id: number) => id >= 100 ? 'Bot' : AVATARS[((id % AVATARS.length) + AVATARS.length) % AVATARS.length].name;

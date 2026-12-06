@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { sfx } from '../game/audio';
+import { NAME_MAX, NAME_MIN, nameProblem } from './Onboard';
 import { AVATARS } from '../game/avatars';
 import { CUES } from '../game/cues';
 import { updateSettings, useSettings, type GuideMode } from '../game/settings';
@@ -15,6 +17,8 @@ const GUIDES: { id: GuideMode; label: string; note: string }[] = [
 
 export default function Settings({ onBack, onIntro }: { onBack: () => void; onIntro: () => void }) {
   const s = useSettings();
+  const [draft, setDraft] = useState(s.name);
+  const nameErr = nameProblem(draft);
   const guideNote = GUIDES.find((g) => g.id === s.guide)?.note;
 
   return (
@@ -35,9 +39,15 @@ export default function Settings({ onBack, onIntro }: { onBack: () => void; onIn
             <label className="fld grow">
               <span className="lb">Your name</span>
               <input
-                className="txt" maxLength={16} placeholder="Player" value={s.name}
-                onChange={(e) => updateSettings({ name: e.target.value })} autoComplete="nickname"
+                className={`txt${nameErr ? ' bad' : ''}`} maxLength={NAME_MAX} placeholder="Username" value={draft} autoComplete="nickname"
+                aria-invalid={!!nameErr} aria-describedby="name-help"
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  if (!nameProblem(e.target.value)) updateSettings({ name: e.target.value.trim() });
+                }}
+                onBlur={() => { if (nameErr) setDraft(s.name); }}
               />
+              <span id="name-help" className={`help${nameErr ? ' bad' : ''}`}>{nameErr ?? `${NAME_MIN}–${NAME_MAX} characters`}</span>
             </label>
           </div>
           <div className="av-grid" role="radiogroup" aria-label="Avatar">

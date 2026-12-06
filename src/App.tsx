@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sfx } from './game/audio';
 import { Game } from './game/engine';
-import { useSettings } from './game/settings';
+import { getSettings, useSettings } from './game/settings';
+import type { BotLevel } from './game/bot';
 import type { FrameResult, MatchConfig, Player } from './game/types';
 import type { Link } from './net/link';
 import Intro from './components/Intro';
 import Home from './components/Home';
-import Setup, { loadSetup } from './components/Setup';
+import Setup from './components/Setup';
+import Onboard, { nameProblem } from './components/Onboard';
 import Lobby from './components/Lobby';
 import Settings from './components/Settings';
 import Play from './components/Play';
@@ -43,6 +45,8 @@ export default function App() {
   const [result, setResult] = useState<FrameResult | null>(null);
   const [toast, setToast] = useState<ToastState>({ msg: '', show: false, id: 0 });
   const [online, setOnline] = useState<{ me: Player; opponent: string } | null>(null);
+  const [vsBot, setVsBot] = useState(false);
+  const [onboarded, setOnboarded] = useState(() => !nameProblem(getSettings().name));
   const link = useRef<Link | null>(null);
   const settings = useSettings();
   const toastTimer = useRef(0);
@@ -107,9 +111,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [overlay, rulesReturn, screen]);
 
-  const start = (cfg: MatchConfig) => {
+  const start = (cfg: MatchConfig, level: BotLevel | null) => {
     leaveOnline();
     game.setNet(null);
+    game.setBot(level);
+    setVsBot(level !== null);
     game.startMatch(cfg);
     setOverlay(null);
     setScreen('play');
@@ -118,6 +124,8 @@ export default function App() {
   const startOnline = (l: Link, me: Player, cfg: MatchConfig) => {
     link.current = l;
     setOnline({ me, opponent: cfg.names[me === 0 ? 1 : 0] });
+    setVsBot(false);
+    game.setBot(null);
     game.setNet({ me, send: (m) => l.send(m) });
     l.onMessage = (m) => {
       if (m.t === 'hello' || m.t === 'start' || m.t === 'ping' || m.t === 'bye') return;
@@ -132,42 +140,45 @@ export default function App() {
   // Dev shortcut: /#demo jumps straight into a match (handy for testing layouts).
   useEffect(() => {
     if (!import.meta.env.DEV || !window.location.hash.startsWith('#demo')) return;
-    const s = loadSetup();
-    start({ names: ['Alex', 'Sam'], avatars: [1, 4], cues: ['classic', 'neon'], bestOf: 3, breaker: 0, theme: window.location.hash.split('-')[1] ?? s.theme });
+    const hash = window.location.hash;
+    start({ names: ['Alex', 'Shark Bot'], avatars: [1, 102], cues: ['classic', 'neon'], bestOf: 3, breaker: 0, theme: hash.split('-')[1] ?? getSettings().theme }, hash.includes('bot') ? 2 : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <>
       {screen === 'intro' && <Intro theme={settings.theme} onDone={introDone} />}
-      {screen === 'home' && (
-        <Home onOnline={() => setScreen('online')} onLocal={() => setScreen('setup')} onRules={() => openRules(null)} onSettings={() => setScreen('settings')} />
+      {/* New players choose a username first; it's kept on this device. */}
+      {!onboarded && screen !== 'intro' && screen !== 'play' && <Onboard onDone={() => setOnboarded(true)} />}
+      {onboarded && screen === 'home' && (
+        <Home onOnline={() => setScreen('online')} onBot={() => setScreen('setup')} onRules={() => openRules(null)} onSettings={() => setScreen('settings')} />
       )}
-      {screen === 'setup' && <Setup onBack={() => setScreen('home')} onStart={start} />}
-      {screen === 'online' && (
+      {onboarded && screen === 'setup' && <Setup onBack={() => setScreen('home')} onStart={start} />}
+      {onboarded && screen === 'online' && (
         <Lobby
           initialCode={invite}
           onBack={() => { setInvite(undefined); setScreen('home'); }}
           onStart={(l, me, cfg) => { setInvite(undefined); startOnline(l, me, cfg); }}
         />
       )}
-      {screen === 'settings' && <Settings onBack={() => setScreen('home')} onIntro={() => setScreen('intro')} />}
+      {onboarded && screen === 'settings' && <Settings onBack={() => setScreen('home')} onIntro={() => setScreen('intro')} />}
       {screen === 'play' && <Play game={game} active={overlay === null} toast={toast} onPause={() => setOverlay('pause')} />}
 
       {overlay === 'pause' && (
         <PauseMenu
           online={!!online}
+          vsBot={vsBot}
           onClose={() => setOverlay(null)}
           onRules={() => openRules('pause')}
           onRestart={() => { game.restartFrame(); setOverlay(null); }}
           onConcede={() => game.concede()}
           onQuit={toMenu}
-          concedeName={online ? null : (game.getHud()?.names[game.getHud()!.turn] ?? null)}
+          concedeName={online || vsBot ? null : (game.getHud()?.names[game.getHud()!.turn] ?? null)}
         />
       )}
       {overlay === 'rules' && <Rules onClose={() => setOverlay(rulesReturn)} />}
       {overlay === 'end' && result && (
-        <FrameEnd result={result} me={online?.me ?? null} onNext={() => { game.nextFrame(); setOverlay(null); }} onMenu={toMenu} />
+        <FrameEnd result={result} me={online ? online.me : vsBot ? 0 : null} onNext={() => { game.nextFrame(); setOverlay(null); }} onMenu={toMenu} />
       )}
       {overlay === 'left' && (
         <Overlay>

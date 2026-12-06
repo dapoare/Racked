@@ -1,8 +1,10 @@
 # RACKED
 
-Head-to-head snooker for two players, online with a 5-digit invite code or on one device. React + TypeScript + Vite; the table is drawn on a canvas.
+Head-to-head snooker: play a friend online with a 5-digit invite code, or play the bot (Rookie, Hustler or Shark). React + TypeScript + Vite; the table is drawn on a canvas.
 
 - Play online: one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Peer-to-peer via PeerJS; while you wait you see the opponent's cue move and "{name} is thinking…"
+- Play vs Bot: three levels. The bot plans by simulating candidate shots with the real physics, then adds aim and power error by level (src/game/bot.ts)
+- New players pick a username and avatar on first visit (stored on the device; there are no accounts yet)
 - Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins
 - Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
 - Animated intro: the break, every ball potted, then the logo bursts in
@@ -39,7 +41,7 @@ src/
   net/
     link.ts        PeerJS connection: host with a 5-digit code, join, heartbeat, disconnect detection
     protocol.ts    messages exchanged during an online match
-  components/      Home, Lobby (online), Setup (same device), Settings, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
+  components/      Home, Lobby (online), Onboard (username), Setup (vs bot), Settings, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
 ```
 
 ## Tuning feel

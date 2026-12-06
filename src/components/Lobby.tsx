@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../game/audio';
-import { displayName, getSettings, updateSettings, useSettings } from '../game/settings';
+import { displayName, getSettings, useSettings } from '../game/settings';
 import { themeById } from '../game/themes';
 import type { MatchConfig, Player } from '../game/types';
 import { CODE_LENGTH, Link } from '../net/link';
@@ -145,10 +145,10 @@ export default function Lobby({ initialCode, onBack, onStart }: Props) {
           <>
             <div className="me-card">
               <Avatar id={s.avatar} size={64} />
-              <label className="fld grow">
+              <span className="me-card-txt">
                 <span className="lb">Playing as</span>
-                <input className="txt" maxLength={16} placeholder="Your name" value={s.name} onChange={(e) => updateSettings({ name: e.target.value })} />
-              </label>
+                <b>{displayName(s)}</b>
+              </span>
             </div>
             <ol className="steps" aria-label="How it works">
               <li><b>1</b>One player creates a game and gets a 5-digit code.</li>
