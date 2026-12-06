@@ -4,6 +4,7 @@ import { sfx } from '../game/audio';
 import { AVATARS } from '../game/avatars';
 import { getSettings, updateSettings } from '../game/settings';
 import Avatar, { avatarName } from './Avatar';
+import Credit from './Credit';
 
 export const NAME_MIN = 2;
 export const NAME_MAX = 16;
@@ -66,6 +67,7 @@ export default function Onboard({ onDone }: { onDone: () => void }) {
         </div>
 
         <button type="submit" className="btn pri big full" disabled={!!problem && touched}>Let's play</button>
+        <p className="onboard-credit"><Credit /></p>
       </form>
     </section>
   );

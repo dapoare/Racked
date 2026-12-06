@@ -7,13 +7,14 @@ body { overflow: auto; }
 .lab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 20px; }
 .lab-card { background: var(--panel); border: 2px solid var(--line); border-radius: 22px; overflow: hidden; transition: border-color .2s, transform .2s; }
 .lab-card:hover { transform: translateY(-3px); }
-.lab-card.on { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(255, 204, 51, .15); }
+.lab-card.on { border-color: var(--gold); box-shadow: 0 0 0 4px rgba(255, 54, 85, .18); }
 .lab-stage { height: 200px; display: grid; place-items: center; font-size: clamp(44px, 5vw, 58px); padding: 0 16px;
   background: radial-gradient(120% 90% at 50% 40%, #173126, #0a110e 75%); overflow: hidden; }
-.lab-meta { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; padding: 18px 20px 20px; }
-.lab-meta h2 { font-family: 'Oxanium', sans-serif; font-weight: 800; font-size: 22px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; }
-.lab-meta .num { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--gold); color: #1a1300; font-size: 15px; }
+.lab-meta { display: flex; flex-direction: column; gap: 14px; align-items: stretch; padding: 18px 20px 20px; }
+.lab-meta h2 { font-family: 'Oxanium', sans-serif; font-weight: 800; font-size: 21px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.lab-meta .num { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; background: var(--gold); color: #fff; font-size: 15px; flex: none; }
 .lab-meta .official { font-family: var(--ui); font-weight: 700; font-size: 12px; color: #fff; background: #c8102e; border-radius: 8px; padding: 2px 8px; }
 .lab-meta p { margin: 0; color: var(--mute); font-size: 15px; }
 .lab-meta .font { font-size: 13px; margin-top: 6px; color: #6f7f78; }
-.lab-meta .btn { flex: none; min-height: 46px; padding: 0 20px; font-size: 14px; }
+.lab-meta .btn { min-height: 44px; padding: 0 20px; font-size: 13px; }
+@media (max-width: 640px) { .lab-stage { height: 160px; font-size: 40px; } .lab-head h1 { font-size: 30px; } .lab-head p { font-size: 14px; } }

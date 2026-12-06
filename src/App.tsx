@@ -16,6 +16,7 @@ import PauseMenu from './components/PauseMenu';
 import FrameEnd from './components/FrameEnd';
 import Rules from './components/Rules';
 import Overlay from './components/Overlay';
+import MobileNav from './components/MobileNav';
 import Toast, { type ToastState } from './components/Toast';
 
 type Screen = 'intro' | 'home' | 'setup' | 'online' | 'settings' | 'play';
@@ -145,6 +146,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Phones get a bottom tab bar on the menu screens (CSS hides it on wider screens).
+  const showNav = onboarded && (screen === 'home' || screen === 'online' || screen === 'settings' || screen === 'setup');
+  useEffect(() => { document.body.classList.toggle('has-nav', showNav); }, [showNav]);
+
   return (
     <>
       {screen === 'intro' && <Intro theme={settings.theme} onDone={introDone} />}
@@ -163,6 +168,12 @@ export default function App() {
       )}
       {onboarded && screen === 'settings' && <Settings onBack={() => setScreen('home')} onIntro={() => setScreen('intro')} />}
       {screen === 'play' && <Play game={game} active={overlay === null} toast={toast} onPause={() => setOverlay('pause')} />}
+      {showNav && (
+        <MobileNav
+          active={screen === 'online' ? 'online' : screen === 'settings' ? 'profile' : 'home'}
+          onGo={(t) => { if (t !== 'online') setInvite(undefined); setScreen(t === 'profile' ? 'settings' : t); }}
+        />
+      )}
 
       {overlay === 'pause' && (
         <PauseMenu

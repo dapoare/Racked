@@ -1,13 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- RACKED official mark (logo 11, Stencil Tape): stencil R on red tape -->
-  <rect width="64" height="64" rx="14" fill="#0b1210"/>
-  <g transform="rotate(-6 32 32)">
-    <rect x="9" y="13" width="48" height="40" rx="3" fill="#000" opacity=".55" transform="translate(3 3)"/>
-    <rect x="9" y="13" width="48" height="40" rx="3" fill="#c8102e"/>
-    <path fill="#f0e9d6" fill-rule="evenodd"
-      d="M19 19 H38 C45 19 49 23.5 49 29.5 C49 34 46.5 37 43 38.4 L50 47 H40.5 L34.5 39.5 H28 V47 H19 Z M28 25.5 V33 H37 C39.6 33 40.6 31.6 40.6 29.3 C40.6 27 39.6 25.5 37 25.5 Z"/>
-    <!-- stencil bridges -->
-    <rect x="18" y="30" width="11" height="2.6" fill="#c8102e"/>
-    <rect x="40.2" y="27.5" width="9.5" height="2.6" fill="#c8102e"/>
-  </g>
+  <!-- RACKED official mark (logo 10, Comic Burst): yellow R on a red burst -->
+  <rect width="64" height="64" rx="14" fill="#0b0c12"/>
+  <path d="M32 3 L38 17 L52 9 L49 24 L62 27 L51 36 L60 48 L45 47 L44 61 L32 52 L20 61 L19 47 L4 48 L13 36 L2 27 L15 24 L12 9 L26 17 Z" fill="#e63946" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
+  <text x="33" y="44" text-anchor="middle" transform="rotate(-6 32 32)" font-family="Bangers, Impact, 'Arial Black', sans-serif" font-size="30" font-weight="900" fill="#ffd23f" stroke="#111" stroke-width="2.5" paint-order="stroke fill">R</text>
 </svg>

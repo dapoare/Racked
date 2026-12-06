@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+﻿import type { CSSProperties, ReactNode } from 'react';
 import './logos.css';
 
 export interface LogoDef {
@@ -160,9 +160,9 @@ export const LOGOS: LogoDef[] = [
   },
 ];
 
-export const LOGO_KEY = 'racked.logo.v2';
-/** The official RACKED logo: 11, Stencil Tape. */
-export const OFFICIAL_LOGO = 11;
+export const LOGO_KEY = 'racked.logo.v4';
+/** The official RACKED logo: 10, Comic Burst. */
+export const OFFICIAL_LOGO = 10;
 export const DEFAULT_LOGO = OFFICIAL_LOGO;
 
 export function savedLogo(): number {

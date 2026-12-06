@@ -1,4 +1,4 @@
-# RACKED
+﻿# RACKED
 
 Head-to-head snooker: play a friend online with a 5-digit invite code, or play the bot (Rookie, Hustler or Shark). React + TypeScript + Vite; the table is drawn on a canvas.
 
@@ -11,7 +11,7 @@ Head-to-head snooker: play a friend online with a 5-digit invite code, or play t
 - Pick avatars and one of eight table styles (Classic, Tournament, Crimson, Neon Night, Royal, Arctic, Carbon, Sunset)
 - Controls: drag the table to aim, fine-aim wheel, pull-and-release power bar, drag-to-set spin; hold Space to charge on desktop
 - Layout adapts to desktop, tablet, phone portrait (bottom dock) and phone landscape (side rails)
-- Official logo: number 11, Stencil Tape. All twelve concepts are at `/logos.html` (Logo Lab)
+- Official logo: number 10, Comic Burst. All twelve concepts are at `/logos.html` (Logo Lab)
 
 ## Run
 

@@ -8,6 +8,8 @@ import { posed } from '../game/table';
 import { themeById } from '../game/themes';
 import { fitCanvas } from '../game/view';
 import Avatar from './Avatar';
+import Credit from './Credit';
+import ForceField from '../fx/ForceField';
 
 const balls = posed();
 
@@ -156,6 +158,7 @@ export default function Home({ onOnline, onBot, onRules, onSettings }: Props) {
           <i key={i} className="drift" style={{ left: `${b.x}%`, top: `${b.y}%`, width: b.s, height: b.s, ['--c' as string]: b.c, animationDelay: `${-b.d}s` }} />
         ))}
       </div>
+      <ForceField className="home-field" color={[1, 0.21, 0.33]} intensity={0.75} cellScale={14} vignette={0.8} chargeRadius={160} />
 
       <header className="home-top">
         <button className="me-chip" onClick={onSettings} aria-label="Your profile and settings">
@@ -178,6 +181,7 @@ export default function Home({ onOnline, onBot, onRules, onSettings }: Props) {
           <button className="btn ghost slim" onClick={onSettings}>Settings</button>
         </nav>
       </div>
+      <Credit footer />
     </section>
   );
 }

@@ -1,6 +1,7 @@
-import { StrictMode, useState } from 'react';
+﻿import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Logo, { LOGOS, LOGO_KEY, OFFICIAL_LOGO, savedLogo } from '../brand/Logo';
+import Credit from '../components/Credit';
 import '../styles.css';
 import './lab.css';
 
@@ -15,7 +16,7 @@ function LogoLab() {
       <header className="lab-head">
         <div>
           <h1>Logo Lab</h1>
-          <p>Twelve directions for RACKED. Number 11, Stencil Tape, is the official logo. Press <b>Use in game</b> to preview another one in the app.</p>
+          <p>Twelve directions for RACKED. Number 10, Comic Burst, is the official logo. Press <b>Use in game</b> to preview another one in the app.</p>
         </div>
         <a className="btn pri" href="/">Back to game</a>
       </header>
@@ -36,6 +37,7 @@ function LogoLab() {
           </article>
         ))}
       </section>
+      <Credit footer />
     </main>
   );
 }
