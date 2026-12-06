@@ -3,7 +3,31 @@ import type { NetMsg } from './protocol';
 
 /** Peer ids on the public PeerJS broker are global, so ours carry an app prefix. */
 const PREFIX = 'racked-v1-';
-const CONNECT_TIMEOUT = 15000;
+/** Relayed (TURN) links can take a while to come up, so give the join some room. */
+const CONNECT_TIMEOUT = 25000;
+
+/**
+ * Always-on STUN plus the public PeerJS TURN relay. These alone fail between many
+ * networks (mobile data, strict routers), so the server's /ice endpoint can add a
+ * proper TURN relay (see server.mjs); its servers go first.
+ */
+const FALLBACK_ICE: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+];
+let icePromise: Promise<RTCIceServer[]> | null = null;
+function iceServers(): Promise<RTCIceServer[]> {
+  if (!icePromise) {
+    icePromise = fetch('/ice', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => [...(Array.isArray(d?.iceServers) ? (d.iceServers as RTCIceServer[]) : []), ...FALLBACK_ICE])
+      .catch(() => { icePromise = null; return FALLBACK_ICE; });
+  }
+  return icePromise;
+}
+
+const LINK_FAILED = 'Found the game, but your two devices could not link up. One of the networks is blocking direct connections. Try again, or switch between Wi-Fi and mobile data.';
 const PING_EVERY = 3000;
 const SILENCE_LIMIT = 12000;
 
@@ -40,9 +64,10 @@ export class Link {
   /** Create a game. `onCode` runs once the code is live; resolves when an opponent connects. */
   host(onCode: (code: string) => void): Promise<void> {
     return new Promise((resolve, reject) => {
-      const attempt = (tries: number) => {
+      const attempt = async (tries: number) => {
+        const ice = await iceServers();
         if (this.closed) return;
-        const code = makeCode(), peer = new Peer(PREFIX + code, { debug: 0 });
+        const code = makeCode(), peer = new Peer(PREFIX + code, { debug: 0, config: { iceServers: ice } });
         this.peer = peer;
         peer.on('open', () => onCode(code));
         peer.on('connection', (c) => {
@@ -55,27 +80,32 @@ export class Link {
           if (!this.conn?.open) reject(new Error(describe(e.type)));
         });
       };
-      attempt(0);
+      void attempt(0);
     });
   }
 
   /** Join a game by its code. */
   join(code: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const peer = new Peer({ debug: 0 });
+    return iceServers().then((ice) => new Promise<void>((resolve, reject) => {
+      const peer = new Peer({ debug: 0, config: { iceServers: ice } });
       this.peer = peer;
-      const timer = window.setTimeout(() => reject(new Error(`Could not connect to game ${code}. Check the code and try again.`)), CONNECT_TIMEOUT);
+      let stage: 'broker' | 'linking' = 'broker';
+      const fail = (msg: string) => { window.clearTimeout(timer); reject(new Error(msg)); };
+      const timer = window.setTimeout(() => fail(stage === 'broker'
+        ? 'Could not reach the online service. Check your internet connection and try again.'
+        : LINK_FAILED), CONNECT_TIMEOUT);
       peer.on('open', () => {
+        stage = 'linking';
         const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
         this.bind(c);
+        c.on('iceStateChanged', (s) => { if (s === 'failed' && !c.open) fail(LINK_FAILED); });
         c.on('open', () => { window.clearTimeout(timer); this.started(); resolve(); });
       });
       peer.on('error', (e) => {
         if (this.conn?.open) return;
-        window.clearTimeout(timer);
-        reject(new Error(describe(e.type, code)));
+        fail(describe(e.type, code));
       });
-    });
+    }));
   }
 
   get connected() { return !!this.conn?.open; }
