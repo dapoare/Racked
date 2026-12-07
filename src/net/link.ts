@@ -1,158 +1,215 @@
-import Peer, { type DataConnection } from 'peerjs';
 import type { NetMsg } from './protocol';
 
-/** Peer ids on the public PeerJS broker are global, so ours carry an app prefix. */
-const PREFIX = 'racked-v1-';
-/** Relayed (TURN) links can take a while to come up, so give the join some room. */
-const CONNECT_TIMEOUT = 25000;
-
 /**
- * Always-on STUN plus the public PeerJS TURN relay. These alone fail between many
- * networks (mobile data, strict routers), so the server's /ice endpoint can add a
- * proper TURN relay (see server.mjs); its servers go first.
+ * Online games go through the RACKED server's WebSocket relay (relay.mjs) rather than a
+ * direct peer-to-peer link, so they connect on any network. A dropped socket (phone
+ * locked, app switched, network change) is resumed automatically; the server holds the
+ * seat and any messages for 90 seconds, so a blip never ends the game.
  */
-const FALLBACK_ICE: RTCIceServer[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-];
-let icePromise: Promise<RTCIceServer[]> | null = null;
-function iceServers(): Promise<RTCIceServer[]> {
-  if (!icePromise) {
-    icePromise = fetch('/ice', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => [...(Array.isArray(d?.iceServers) ? (d.iceServers as RTCIceServer[]) : []), ...FALLBACK_ICE])
-      .catch(() => { icePromise = null; return FALLBACK_ICE; });
-  }
-  return icePromise;
-}
-
-const LINK_FAILED = 'Found the game, but your two devices could not link up. One of the networks is blocking direct connections. Try again, or switch between Wi-Fi and mobile data.';
-const PING_EVERY = 3000;
-const SILENCE_LIMIT = 12000;
+const CONNECT_TIMEOUT = 15000;
+const PING_EVERY = 4000;
+/** No traffic at all (the server heartbeats every 10 s) means the socket is dead: reconnect. */
+const DEAD_AFTER = 25000;
+/** Keep trying to resume for this long; the server holds the seat for 90 s. */
+const RESUME_FOR = 85000;
+const OFFLINE = 'Could not reach the game server. Check your internet connection and try again.';
 
 export const CODE_LENGTH = 5;
-const makeCode = () => String(10000 + Math.floor(Math.random() * 90000));
 
-function describe(type: string, code?: string) {
-  switch (type) {
-    case 'peer-unavailable': return code ? `No game found with code ${code}. Check the code and try again.` : 'That game is no longer available.';
-    case 'browser-incompatible': return 'This browser does not support online play. Try an up-to-date Chrome, Edge, Firefox or Safari.';
-    case 'network':
-    case 'server-error':
-    case 'socket-error':
-    case 'socket-closed': return 'Could not reach the online service. Check your internet connection and try again.';
-    default: return 'Something went wrong while connecting. Please try again.';
-  }
-}
+/** 'ok', 'reconnecting' (this device lost the link) or 'away' (the opponent did). */
+export type LinkStatus = 'ok' | 'reconnecting' | 'away';
+
+const relayUrl = (query: string) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?${query}`;
+
+/** Server control messages; game messages never start with an underscore. */
+type Control =
+  | { t: '_code'; code: string; token: string }
+  | { t: '_open'; token?: string }
+  | { t: '_resumed'; paired: boolean }
+  | { t: '_err'; e: string }
+  | { t: '_away' } | { t: '_back' } | { t: '_closed' } | { t: '_hb' };
 
 /**
- * One peer-to-peer connection between two players.
- * The host registers a 5-digit code; the guest connects to it.
+ * One connection between two players.
+ * The host gets a 5-digit code from the server; the guest joins with it.
  */
 export class Link {
   onMessage: (m: NetMsg) => void = () => {};
-  /** The opponent left or the connection dropped. Not called after close(). */
+  /** The opponent left (or stayed gone past the grace period). Not called after close(). */
   onClose: () => void = () => {};
+  /** Connection health, for a "reconnecting" banner. */
+  onStatus: (s: LinkStatus) => void = () => {};
 
-  private peer: Peer | null = null;
-  private conn: DataConnection | null = null;
+  private ws: WebSocket | null = null;
+  private code = '';
+  private token = '';
+  private open = false;
   private closed = false;
   private pinger = 0;
   private lastSeen = 0;
+  private outbox: string[] = [];
+  private resumeSince = 0;
+  private retry = 0;
+  private status: LinkStatus = 'ok';
+  /** Resolves the pending host() once an opponent joins, even if that happens after a resume. */
+  private paired: (() => void) | null = null;
+  private onVisible = () => { if (document.visibilityState === 'visible') this.checkAlive(true); };
 
   /** Create a game. `onCode` runs once the code is live; resolves when an opponent connects. */
   host(onCode: (code: string) => void): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const attempt = async (tries: number) => {
-        const ice = await iceServers();
-        if (this.closed) return;
-        const code = makeCode(), peer = new Peer(PREFIX + code, { debug: 0, config: { iceServers: ice } });
-        this.peer = peer;
-        peer.on('open', () => onCode(code));
-        peer.on('connection', (c) => {
-          if (this.conn) { c.on('open', () => c.close()); return; } // game already full
-          this.bind(c);
-          c.on('open', () => { this.started(); resolve(); });
-        });
-        peer.on('error', (e) => {
-          if (e.type === 'unavailable-id' && tries < 6) { peer.destroy(); attempt(tries + 1); return; }
-          if (!this.conn?.open) reject(new Error(describe(e.type)));
-        });
-      };
-      void attempt(0);
-    });
+    return this.first('host=1', onCode);
   }
 
   /** Join a game by its code. */
   join(code: string): Promise<void> {
-    return iceServers().then((ice) => new Promise<void>((resolve, reject) => {
-      const peer = new Peer({ debug: 0, config: { iceServers: ice } });
-      this.peer = peer;
-      let stage: 'broker' | 'linking' = 'broker';
-      const fail = (msg: string) => { window.clearTimeout(timer); reject(new Error(msg)); };
-      const timer = window.setTimeout(() => fail(stage === 'broker'
-        ? 'Could not reach the online service. Check your internet connection and try again.'
-        : LINK_FAILED), CONNECT_TIMEOUT);
-      peer.on('open', () => {
-        stage = 'linking';
-        const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
-        this.bind(c);
-        c.on('iceStateChanged', (s) => { if (s === 'failed' && !c.open) fail(LINK_FAILED); });
-        c.on('open', () => { window.clearTimeout(timer); this.started(); resolve(); });
-      });
-      peer.on('error', (e) => {
-        if (this.conn?.open) return;
-        fail(describe(e.type, code));
-      });
-    }));
+    return this.first('join=' + encodeURIComponent(code), undefined, code);
   }
 
-  get connected() { return !!this.conn?.open; }
+  get connected() { return this.open; }
 
   send(m: NetMsg) {
-    if (this.conn?.open) this.conn.send(m);
+    if (!this.open || this.closed) return;
+    const text = JSON.stringify(m);
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(text);
+    else if (m.t !== 'ping') this.outbox.push(text); // delivered after the resume
   }
 
   /** Leave: tells the opponent, then tears everything down. Safe to call more than once. */
   close() {
     if (this.closed) return;
     this.send({ t: 'bye' });
-    this.closed = true;
-    window.clearInterval(this.pinger);
-    const peer = this.peer;
-    // Give the goodbye a moment to leave before the connection is destroyed.
-    window.setTimeout(() => { try { this.conn?.close(); peer?.destroy(); } catch { /* already gone */ } }, 150);
+    this.shutdown();
+    const ws = this.ws;
+    // Give the goodbye a moment to leave before the socket closes.
+    window.setTimeout(() => { try { ws?.close(); } catch { /* already gone */ } }, 150);
   }
 
-  private bind(c: DataConnection) {
-    this.conn = c;
-    c.on('data', (d) => {
-      this.lastSeen = performance.now();
-      const m = d as NetMsg;
-      if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
-      if (m.t === 'ping') return;
-      if (m.t === 'bye') { this.lost('bye'); return; }
-      this.onMessage(m);
+  /** The first connection: resolves once both players are paired. */
+  private first(query: string, onCode?: (code: string) => void, code?: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = window.setTimeout(() => fail(OFFLINE), CONNECT_TIMEOUT);
+      const fail = (msg: string) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        try { this.ws?.close(); } catch { /* already gone */ }
+        if (!this.closed) { this.shutdown(); reject(new Error(msg)); }
+      };
+      const paired = this.paired = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        this.open = true;
+        this.started();
+        resolve();
+      };
+      this.socket(query, (m) => {
+        switch (m.t) {
+          case '_code': window.clearTimeout(timer); this.code = m.code; this.token = m.token; onCode?.(m.code); return true;
+          case '_open': if (m.token) { this.code = code ?? ''; this.token = m.token; } paired(); return true;
+          case '_err': fail(m.e === 'full' ? 'That game already has two players.' : `No game found with code ${code}. Check the code and try again.`); return true;
+        }
+        return false;
+      }, () => {
+        // Paired, or a host already holding a code: resume the seat. Otherwise give up.
+        if (settled || (this.token && !code)) this.reconnect(); else fail(OFFLINE);
+      });
     });
-    c.on('close', () => this.lost('close'));
-    c.on('error', (e) => this.lost('error ' + String(e)));
+  }
+
+  /** Opens a socket. `control` handles connection-specific messages (returns true when it did). */
+  private socket(query: string, control: (m: Control) => boolean, onDrop: () => void) {
+    const ws = new WebSocket(relayUrl(query));
+    this.ws = ws;
+    ws.onmessage = (ev) => {
+      if (this.ws !== ws) return;
+      let m: NetMsg | Control;
+      try { m = JSON.parse(String(ev.data)); } catch { return; }
+      if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+      this.lastSeen = performance.now();
+      if (m.t.startsWith('_')) {
+        const c = m as Control;
+        if (control(c)) return;
+        switch (c.t) {
+          case '_away': this.setStatus('away'); return;
+          case '_back': this.setStatus('ok'); return;
+          case '_closed': this.lost('opponent gone'); return;
+          case '_open': return;
+        }
+        return;
+      }
+      const g = m as NetMsg;
+      if (g.t === 'ping') return;
+      if (g.t === 'bye') { this.lost('bye'); return; }
+      if (this.open) this.onMessage(g);
+    };
+    ws.onclose = () => { if (this.ws === ws && !this.closed) onDrop(); };
+  }
+
+  /** Resume the same seat after the socket dropped. */
+  private reconnect() {
+    if (this.closed) return;
+    if (!this.resumeSince) { this.resumeSince = performance.now(); this.retry = 0; }
+    if (performance.now() - this.resumeSince > RESUME_FOR) { this.lost('could not resume'); return; }
+    if (this.open) this.setStatus('reconnecting');
+    const delay = [0, 500, 1000, 2000, 3000][Math.min(this.retry++, 4)];
+    window.setTimeout(() => {
+      if (this.closed) return;
+      // a resume attempt that hangs (flaky network) is abandoned and retried
+      const hang = window.setTimeout(() => { const ws = this.ws; if (ws) { ws.onclose = null; ws.close(); } this.reconnect(); }, 8000);
+      this.socket(`resume=${encodeURIComponent(this.code)}&token=${encodeURIComponent(this.token)}`, (m) => {
+        window.clearTimeout(hang);
+        if (m.t === '_resumed') {
+          this.resumeSince = 0;
+          this.lastSeen = performance.now();
+          for (const text of this.outbox.splice(0)) this.ws?.send(text);
+          this.setStatus('ok');
+          return true;
+        }
+        if (m.t === '_open') { this.paired?.(); return true; }
+        if (m.t === '_err') { this.lost('seat expired'); return true; }
+        return false;
+      }, () => { window.clearTimeout(hang); this.reconnect(); });
+    }, delay);
+  }
+
+  /** Called on a timer and when the page becomes visible again: a silent socket is a dead one. */
+  private checkAlive(woke = false) {
+    if (this.closed || this.resumeSince) return;
+    const ws = this.ws;
+    const dead = !ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING
+      || performance.now() - this.lastSeen > (woke ? 12000 : DEAD_AFTER);
+    if (!dead) return;
+    if (ws) { ws.onclose = null; try { ws.close(); } catch { /* already gone */ } }
+    this.reconnect();
   }
 
   private started() {
     this.lastSeen = performance.now();
-    this.pinger = window.setInterval(() => {
-      this.send({ t: 'ping' });
-      if (performance.now() - this.lastSeen > SILENCE_LIMIT) this.lost('silence');
-    }, PING_EVERY);
+    window.clearInterval(this.pinger);
+    this.pinger = window.setInterval(() => { this.send({ t: 'ping' }); this.checkAlive(); }, PING_EVERY);
+    document.addEventListener('visibilitychange', this.onVisible);
+  }
+
+  private setStatus(s: LinkStatus) {
+    if (s === this.status) return;
+    this.status = s;
+    this.onStatus(s);
+  }
+
+  private shutdown() {
+    this.closed = true;
+    this.open = false;
+    window.clearInterval(this.pinger);
+    document.removeEventListener('visibilitychange', this.onVisible);
   }
 
   private lost(why = '') {
     if (this.closed) return;
     console.warn('[link] lost:', why);
-    this.closed = true;
-    window.clearInterval(this.pinger);
-    try { this.conn?.close(); this.peer?.destroy(); } catch { /* already gone */ }
+    this.shutdown();
+    try { this.ws?.close(); } catch { /* already gone */ }
     this.onClose();
   }
 }

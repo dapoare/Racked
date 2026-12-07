@@ -4,7 +4,7 @@ import { Game } from './game/engine';
 import { getSettings, useSettings } from './game/settings';
 import type { BotLevel } from './game/bot';
 import type { FrameResult, MatchConfig, Player } from './game/types';
-import type { Link } from './net/link';
+import type { Link, LinkStatus } from './net/link';
 import Intro from './components/Intro';
 import Home from './components/Home';
 import Setup from './components/Setup';
@@ -47,6 +47,7 @@ export default function App() {
   const [toast, setToast] = useState<ToastState>({ msg: '', show: false, id: 0 });
   const [online, setOnline] = useState<{ me: Player; opponent: string } | null>(null);
   const [vsBot, setVsBot] = useState(false);
+  const [netStatus, setNetStatus] = useState<LinkStatus>('ok');
   const [onboarded, setOnboarded] = useState(() => !nameProblem(getSettings().name));
   const link = useRef<Link | null>(null);
   const settings = useSettings();
@@ -84,6 +85,7 @@ export default function App() {
     link.current?.close();
     link.current = null;
     setOnline(null);
+    setNetStatus('ok');
   }, []);
 
   const openRules = useCallback((from: OverlayName) => { setRulesReturn(from); setOverlay('rules'); }, []);
@@ -93,9 +95,10 @@ export default function App() {
     setScreen('home');
   }, []);
 
-  // Leaving the page mid-game tells the opponent straight away.
+  // Closing the page mid-game tells the opponent straight away. A page that is only
+  // being put away (persisted: app switch, back/forward cache) may come back, so it doesn't.
   useEffect(() => {
-    const bye = () => link.current?.close();
+    const bye = (e: PageTransitionEvent) => { if (!e.persisted) link.current?.close(); };
     window.addEventListener('pagehide', bye);
     return () => window.removeEventListener('pagehide', bye);
   }, []);
@@ -132,7 +135,8 @@ export default function App() {
       if (m.t === 'hello' || m.t === 'start' || m.t === 'ping' || m.t === 'bye') return;
       game.receive(m);
     };
-    l.onClose = () => setOverlay('left');
+    l.onClose = () => { setNetStatus('ok'); setOverlay('left'); };
+    l.onStatus = setNetStatus;
     game.startMatch(cfg);
     setOverlay(null);
     setScreen('play');
@@ -168,6 +172,12 @@ export default function App() {
       )}
       {onboarded && screen === 'settings' && <Settings onBack={() => setScreen('home')} onIntro={() => setScreen('intro')} />}
       {screen === 'play' && <Play game={game} active={overlay === null} toast={toast} onPause={() => setOverlay('pause')} />}
+      {screen === 'play' && online && netStatus !== 'ok' && overlay !== 'left' && (
+        <div className="net-banner" role="status">
+          <span className="pulse" />
+          {netStatus === 'reconnecting' ? 'Connection lost. Reconnecting…' : `${online.opponent} lost connection. Waiting for them to come back…`}
+        </div>
+      )}
       {showNav && (
         <MobileNav
           active={screen === 'online' ? 'online' : screen === 'settings' ? 'profile' : 'home'}
@@ -194,7 +204,7 @@ export default function App() {
       {overlay === 'left' && (
         <Overlay>
           <h2>{online?.opponent ?? 'Your opponent'} left</h2>
-          <p className="lead">The connection to the other player was lost, so this game can't continue.</p>
+          <p className="lead">They quit, or couldn't reconnect within 90 seconds, so this game can't continue.</p>
           <div className="menu">
             <button className="btn pri" onClick={() => { toMenu(); setScreen('online'); }}>Find a new game</button>
             <button className="btn" onClick={toMenu}>Main menu</button>
