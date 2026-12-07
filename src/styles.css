@@ -379,6 +379,11 @@ kbd { font: 700 13px var(--ui); border: 2px solid var(--line); border-bottom-wid
 .toggle.on { background: rgba(62, 224, 143, .18); border-color: var(--green); justify-content: flex-start; }
 .toggle.on .knob { transform: translateX(46px); background: var(--green); }
 .toggle-lb { font-family: var(--display); font-size: 14px; }
+.music-row { padding-top: 14px; flex-wrap: nowrap !important; }
+.toggle:disabled { opacity: .45; cursor: default; }
+.music-lb { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.music-lb b { font-family: var(--display); font-weight: 400; font-size: 16px; }
+.music-lb .set-note { margin: 0; }
 .vol { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; gap: 4px 10px; }
 .vol .lb { grid-column: 1 / -1; margin: 0; }
 .vol b { font-family: var(--num); font-size: 26px; font-weight: 600; line-height: 1; text-align: right; }

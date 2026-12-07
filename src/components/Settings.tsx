@@ -118,6 +118,19 @@ export default function Settings({ onBack, onIntro }: { onBack: () => void; onIn
                 <b>{Math.round(s.volume * 100)}</b>
               </label>
             </div>
+            <div className="sound-row music-row">
+              <button
+                type="button" className={`toggle${s.music && s.sound ? ' on' : ''}`} role="switch" aria-checked={s.music} aria-label="Music"
+                disabled={!s.sound} onClick={() => { updateSettings({ music: !s.music }); sfx.unlock(); sfx.click(); }}
+              >
+                <span className="knob" />
+                <span className="toggle-lb">{s.music ? 'On' : 'Off'}</span>
+              </button>
+              <span className="music-lb">
+                <b>Music</b>
+                <span className="set-note">{s.sound ? 'A relaxed loop that plays in the background.' : 'Turn sound on to hear the music.'}</span>
+              </span>
+            </div>
           </div>
 
           <div className="set-group">

@@ -78,6 +78,16 @@ export default function App() {
   // A same-device game freezes under a menu; an online game keeps running for the other player.
   useEffect(() => { game.paused = overlay !== null && !online; }, [game, overlay, online]);
 
+  // Audio (and the soundtrack) starts at launch where the browser allows it; most browsers hold
+  // sound until the first tap, click or key press, so any of those starts it too.
+  useEffect(() => {
+    sfx.unlock();
+    const go = () => sfx.unlock();
+    const evs = ['keydown', 'click', 'touchend'] as const;
+    evs.forEach((e) => window.addEventListener(e, go, true));
+    return () => evs.forEach((e) => window.removeEventListener(e, go, true));
+  }, []);
+
   // Button clicks: a soft tick, and the first tap unlocks audio on mobile.
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

@@ -11,12 +11,14 @@ export interface Settings {
   cue: string;
   theme: string;
   sound: boolean;
+  /** Background soundtrack (plays under the sound effects; muted when sound is off). */
+  music: boolean;
   volume: number;
   guide: GuideMode;
 }
 
 const KEY = 'racked.settings';
-const DEFAULTS: Settings = { name: '', avatar: 0, cue: 'classic', theme: 'classic', sound: true, volume: 0.8, guide: 'full' };
+const DEFAULTS: Settings = { name: '', avatar: 0, cue: 'classic', theme: 'classic', sound: true, music: true, volume: 0.8, guide: 'full' };
 
 function load(): Settings {
   try {
@@ -27,6 +29,7 @@ function load(): Settings {
       cue: CUES.some((c) => c.id === s.cue) ? s.cue : 'classic',
       theme: THEMES.some((t) => t.id === s.theme) ? s.theme : 'classic',
       sound: s.sound !== false,
+      music: s.music !== false,
       volume: Math.max(0, Math.min(1, Number(s.volume) || 0)),
       guide: (['full', 'short', 'off'] as const).includes(s.guide) ? s.guide : 'full',
     };
