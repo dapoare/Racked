@@ -4,6 +4,7 @@ Head-to-head snooker: play a friend online with a 5-digit invite code, or play t
 
 - Play online: one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Runs through the app's own server; while you wait you see the opponent's cue move and "{name} is thinking…"
 - Play vs Bot: three levels. The bot plans by simulating candidate shots with the real physics, then adds aim and power error by level (src/game/bot.ts)
+- Practice (unranked): solo drills (Long potting, Colours clearance, The line-up, Free table) or a one-frame session against the AI. You can take back any shot and restart anytime, and nothing counts as a match (src/game/drills.ts)
 - New players pick a username and avatar on first visit (stored on the device; there are no accounts yet)
 - Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins
 - Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
@@ -32,6 +33,7 @@ src/
     table.ts       rack, respotting, ball-in-hand placement
     physics.ts     sub-stepped simulation: friction, collisions, cushions, jaws, pockets, spin
     rules.ts       shot resolution: scoring, fouls, ball on, end of frame
+    drills.ts      practice drills: layouts, solo scoring, summary stats
     render.ts      canvas drawing: table, balls, aim guide, cue
     view.ts        fits the table to the canvas (always landscape; phones held upright get a rotate prompt)
     audio.ts       synthesised sound effects
@@ -41,7 +43,7 @@ src/
   net/
     link.ts        relay connection: host with a 5-digit code, join, heartbeat, auto-reconnect
     protocol.ts    messages exchanged during an online match
-  components/      Home, Lobby (online), Onboard (username), Setup (vs bot), Settings, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
+  components/      Home, Lobby (online), Onboard (username), Setup (vs bot), Practice, DrillEnd, Settings, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
 ```
 
 ## Tuning feel

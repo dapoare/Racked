@@ -4,6 +4,8 @@ import Overlay from './Overlay';
 interface Props {
   online: boolean;
   vsBot: boolean;
+  /** Solo drill: no opponent to concede to. */
+  drill?: boolean;
   /** Same device: whose frame a concede gives away. */
   concedeName: string | null;
   onClose: () => void;
@@ -13,7 +15,7 @@ interface Props {
   onQuit: () => void;
 }
 
-export default function PauseMenu({ online, vsBot, concedeName, onClose, onRules, onRestart, onConcede, onQuit }: Props) {
+export default function PauseMenu({ online, vsBot, drill, concedeName, onClose, onRules, onRestart, onConcede, onQuit }: Props) {
   const s = useSettings();
   return (
     <Overlay onDismiss={onClose}>
@@ -21,10 +23,10 @@ export default function PauseMenu({ online, vsBot, concedeName, onClose, onRules
       {online && <p className="lead">The game keeps running for your opponent.</p>}
       <div className="menu">
         <button className="btn pri" onClick={onClose}>{online ? 'Back to the table' : 'Resume'}</button>
-        {!online && <button className="btn" onClick={onRestart}>Restart frame</button>}
+        {!online && <button className="btn" onClick={onRestart}>{drill ? 'Restart drill' : 'Restart frame'}</button>}
         <button className="btn" onClick={onRules}>How to play</button>
         <button className="btn" onClick={() => updateSettings({ sound: !s.sound })} aria-pressed={s.sound}>Sound: {s.sound ? 'on' : 'off'}</button>
-        <button className="btn warn" onClick={onConcede}>{online || vsBot ? 'Concede this frame' : `Concede frame${concedeName ? ` (${concedeName})` : ''}`}</button>
+        {!drill && <button className="btn warn" onClick={onConcede}>{online || vsBot ? 'Concede this frame' : `Concede frame${concedeName ? ` (${concedeName})` : ''}`}</button>}
         <button className="btn" onClick={onQuit}>{online ? 'Leave game' : 'Quit to main menu'}</button>
       </div>
     </Overlay>

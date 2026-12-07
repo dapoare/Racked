@@ -6,14 +6,18 @@ interface Props {
   result: FrameResult;
   /** Online: which player this device is. */
   me: Player | null;
+  /** A practice frame against the AI: unranked. */
+  practice?: boolean;
   onNext: () => void;
   onMenu: () => void;
 }
 
-export default function FrameEnd({ result: r, me, onNext, onMenu }: Props) {
+export default function FrameEnd({ result: r, me, practice, onNext, onMenu }: Props) {
   const loser = r.winner === 0 ? 1 : 0;
   const youWon = me !== null && r.winner === me;
-  const title = me !== null
+  const title = practice
+    ? (youWon ? 'You took the practice frame' : `${r.names[r.winner]} took the practice frame`)
+    : me !== null
     ? r.matchWon ? (youWon ? 'You win the match!' : `${r.names[r.winner]} wins the match`) : (youWon ? 'You win the frame!' : `Frame to ${r.names[r.winner]}`)
     : r.matchWon ? `${r.names[r.winner]} wins the match!` : `Frame to ${r.names[r.winner]}`;
   const how = r.how === 'concede'
@@ -22,6 +26,7 @@ export default function FrameEnd({ result: r, me, onNext, onMenu }: Props) {
   return (
     <Overlay className={`end${me !== null && !youWon ? ' lost' : ''}`}>
       <div className="end-burst" aria-hidden="true" />
+      {practice && <span className="practice-badge">Practice · Unranked</span>}
       <h2>{title}</h2>
       <p className="lead">{how}</p>
       <div className="res">
@@ -37,9 +42,11 @@ export default function FrameEnd({ result: r, me, onNext, onMenu }: Props) {
       </div>
       <div className="acts">
         <button className="btn" onClick={onMenu}>{me !== null ? 'Leave' : 'Main menu'}</button>
-        <button className="btn pri" onClick={onNext}>{r.matchWon ? 'Rematch' : 'Next frame'}</button>
+        <button className="btn pri" onClick={onNext}>{practice ? 'Play again' : r.matchWon ? 'Rematch' : 'Next frame'}</button>
       </div>
-      {me !== null && <p className="fine">Either player can start the next one.</p>}
+      {practice
+        ? <p className="fine">Practice only. Nothing is ranked or saved.</p>
+        : me !== null && <p className="fine">Either player can start the next one.</p>}
     </Overlay>
   );
 }

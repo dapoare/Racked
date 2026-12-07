@@ -105,9 +105,22 @@ function BotArt() {
   );
 }
 
+/** A ball rolling along a dotted line into a target: practice makes perfect. */
+function PracticeArt() {
+  return (
+    <svg className="art art-practice" viewBox="0 0 120 80" aria-hidden="true">
+      <circle className="ap-ring" cx="92" cy="40" r="26" />
+      <circle className="ap-ring b" cx="92" cy="40" r="17" />
+      <circle className="ap-bull" cx="92" cy="40" r="8" />
+      <path className="ap-path" d="M14 52 L 84 42" />
+      <circle className="ap-ball" cx="14" cy="52" r="7" fill="#f3ecdc" />
+    </svg>
+  );
+}
+
 /** Big game-mode tile: tilts toward the pointer, a light follows it, the art animates. */
-function ModeTile({ kind, title, sub, cta, art, onClick, autoFocus }: {
-  kind: string; title: string; sub: string; cta: string; art: ReactNode; onClick: () => void; autoFocus?: boolean;
+function ModeTile({ kind, title, sub, cta, art, badge, onClick, autoFocus }: {
+  kind: string; title: string; sub: string; cta: string; art: ReactNode; badge?: string; onClick: () => void; autoFocus?: boolean;
 }) {
   const move = (e: RPointerEvent<HTMLButtonElement>) => {
     if (e.pointerType !== 'mouse') return;
@@ -126,6 +139,7 @@ function ModeTile({ kind, title, sub, cta, art, onClick, autoFocus }: {
       <span className="tile-bg" aria-hidden="true" />
       <span className="tile-art">{art}</span>
       <span className="tile-txt">
+        {badge && <span className="practice-badge">{badge}</span>}
         <b>{title}</b>
         <span>{sub}</span>
       </span>
@@ -143,11 +157,12 @@ const DRIFT = [
 interface Props {
   onOnline: () => void;
   onBot: () => void;
+  onPractice: () => void;
   onRules: () => void;
   onSettings: () => void;
 }
 
-export default function Home({ onOnline, onBot, onRules, onSettings }: Props) {
+export default function Home({ onOnline, onBot, onPractice, onRules, onSettings }: Props) {
   const s = useSettings();
   return (
     <section className="home">
@@ -174,6 +189,7 @@ export default function Home({ onOnline, onBot, onRules, onSettings }: Props) {
         <div className="tiles">
           <ModeTile kind="t-online" title="Play online" sub="Share a 5-digit code with a friend" cta="Invite" art={<OnlineArt />} onClick={onOnline} />
           <ModeTile kind="t-bot" title="Play vs Bot" sub="Three levels, from Rookie to Shark" cta="Play" art={<BotArt />} onClick={onBot} />
+          <ModeTile kind="t-practice" title="Practice" sub="Solo drills or a friendly AI frame. Take shots back, restart anytime." cta="Train" badge="Unranked" art={<PracticeArt />} onClick={onPractice} />
         </div>
 
         <nav className="home-links">

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { sfx } from './game/audio';
-import { Game } from './game/engine';
-import { getSettings, useSettings } from './game/settings';
+import { Game, type DrillResult } from './game/engine';
+import { displayName, getSettings, useSettings } from './game/settings';
 import type { BotLevel } from './game/bot';
+import { CUES } from './game/cues';
+import type { DrillId } from './game/drills';
 import type { FrameResult, MatchConfig, Player } from './game/types';
 import type { Link, LinkStatus } from './net/link';
 import Intro from './components/Intro';
@@ -18,9 +20,11 @@ import Rules from './components/Rules';
 import Overlay from './components/Overlay';
 import MobileNav from './components/MobileNav';
 import Toast, { type ToastState } from './components/Toast';
+import Practice from './components/Practice';
+import DrillEnd from './components/DrillEnd';
 
-type Screen = 'intro' | 'home' | 'setup' | 'online' | 'settings' | 'play';
-type OverlayName = 'pause' | 'rules' | 'end' | 'left' | null;
+type Screen = 'intro' | 'home' | 'setup' | 'practice' | 'online' | 'settings' | 'play';
+type OverlayName = 'pause' | 'rules' | 'end' | 'drillEnd' | 'left' | null;
 
 const INTRO_SEEN = 'racked.introSeen';
 function introSeen() {
@@ -47,6 +51,9 @@ export default function App() {
   const [toast, setToast] = useState<ToastState>({ msg: '', show: false, id: 0 });
   const [online, setOnline] = useState<{ me: Player; opponent: string } | null>(null);
   const [vsBot, setVsBot] = useState(false);
+  /** Practice session: null, a frame against the AI, or a solo drill. */
+  const [practice, setPractice] = useState<'ai' | 'drill' | null>(null);
+  const [drillResult, setDrillResult] = useState<DrillResult | null>(null);
   const [netStatus, setNetStatus] = useState<LinkStatus>('ok');
   const [onboarded, setOnboarded] = useState(() => !nameProblem(getSettings().name));
   const link = useRef<Link | null>(null);
@@ -65,6 +72,7 @@ export default function App() {
       else if (e.kind === 'next') setOverlay((o) => (o === 'end' ? null : o));
     };
     game.onFrameEnd = (r) => { setResult(r); setOverlay('end'); };
+    game.onDrillEnd = (r) => { setDrillResult(r); setOverlay('drillEnd'); };
   }, [game, showToast]);
 
   // A same-device game freezes under a menu; an online game keeps running for the other player.
@@ -89,7 +97,7 @@ export default function App() {
   }, []);
 
   const openRules = useCallback((from: OverlayName) => { setRulesReturn(from); setOverlay('rules'); }, []);
-  const toMenu = useCallback(() => { leaveOnline(); game.quit(); setOverlay(null); setScreen('home'); }, [game, leaveOnline]);
+  const toMenu = useCallback(() => { leaveOnline(); game.quit(); setPractice(null); setOverlay(null); setScreen('home'); }, [game, leaveOnline]);
   const introDone = useCallback(() => {
     try { sessionStorage.setItem(INTRO_SEEN, '1'); } catch { /* storage unavailable */ }
     setScreen('home');
@@ -109,18 +117,30 @@ export default function App() {
       if (overlay === 'rules') setOverlay(rulesReturn);
       else if (overlay === 'pause') setOverlay(null);
       else if (overlay === null && screen === 'play') setOverlay('pause');
-      else if (overlay === null && (screen === 'setup' || screen === 'settings')) setScreen('home');
+      else if (overlay === null && (screen === 'setup' || screen === 'practice' || screen === 'settings')) setScreen('home');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [overlay, rulesReturn, screen]);
 
-  const start = (cfg: MatchConfig, level: BotLevel | null) => {
+  const start = (cfg: MatchConfig, level: BotLevel | null, asPractice = false) => {
     leaveOnline();
     game.setNet(null);
     game.setBot(level);
+    game.setPractice(asPractice);
     setVsBot(level !== null);
+    setPractice(asPractice ? 'ai' : null);
     game.startMatch(cfg);
+    setOverlay(null);
+    setScreen('play');
+  };
+
+  const startDrill = (id: DrillId) => {
+    leaveOnline();
+    const s = getSettings();
+    game.startDrill(id, { name: displayName(s), avatar: s.avatar, cue: CUES.some((c) => c.id === s.cue) ? s.cue : 'classic' }, s.theme);
+    setVsBot(false);
+    setPractice('drill');
     setOverlay(null);
     setScreen('play');
   };
@@ -129,7 +149,9 @@ export default function App() {
     link.current = l;
     setOnline({ me, opponent: cfg.names[me === 0 ? 1 : 0] });
     setVsBot(false);
+    setPractice(null);
     game.setBot(null);
+    game.setPractice(false);
     game.setNet({ me, send: (m) => l.send(m) });
     l.onMessage = (m) => {
       if (m.t === 'hello' || m.t === 'start' || m.t === 'ping' || m.t === 'bye') return;
@@ -151,7 +173,7 @@ export default function App() {
   }, []);
 
   // Phones get a bottom tab bar on the menu screens (CSS hides it on wider screens).
-  const showNav = onboarded && (screen === 'home' || screen === 'online' || screen === 'settings' || screen === 'setup');
+  const showNav = onboarded && (screen === 'home' || screen === 'online' || screen === 'settings' || screen === 'setup' || screen === 'practice');
   useEffect(() => { document.body.classList.toggle('has-nav', showNav); }, [showNav]);
 
   return (
@@ -160,9 +182,12 @@ export default function App() {
       {/* New players choose a username first; it's kept on this device. */}
       {!onboarded && screen !== 'intro' && screen !== 'play' && <Onboard onDone={() => setOnboarded(true)} />}
       {onboarded && screen === 'home' && (
-        <Home onOnline={() => setScreen('online')} onBot={() => setScreen('setup')} onRules={() => openRules(null)} onSettings={() => setScreen('settings')} />
+        <Home onOnline={() => setScreen('online')} onBot={() => setScreen('setup')} onPractice={() => setScreen('practice')} onRules={() => openRules(null)} onSettings={() => setScreen('settings')} />
       )}
       {onboarded && screen === 'setup' && <Setup onBack={() => setScreen('home')} onStart={start} />}
+      {onboarded && screen === 'practice' && (
+        <Practice onBack={() => setScreen('home')} onDrill={startDrill} onAi={(cfg, level) => start(cfg, level, true)} />
+      )}
       {onboarded && screen === 'online' && (
         <Lobby
           initialCode={invite}
@@ -189,6 +214,7 @@ export default function App() {
         <PauseMenu
           online={!!online}
           vsBot={vsBot}
+          drill={practice === 'drill'}
           onClose={() => setOverlay(null)}
           onRules={() => openRules('pause')}
           onRestart={() => { game.restartFrame(); setOverlay(null); }}
@@ -199,7 +225,15 @@ export default function App() {
       )}
       {overlay === 'rules' && <Rules onClose={() => setOverlay(rulesReturn)} />}
       {overlay === 'end' && result && (
-        <FrameEnd result={result} me={online ? online.me : vsBot ? 0 : null} onNext={() => { game.nextFrame(); setOverlay(null); }} onMenu={toMenu} />
+        <FrameEnd result={result} me={online ? online.me : vsBot ? 0 : null} practice={practice === 'ai'} onNext={() => { game.nextFrame(); setOverlay(null); }} onMenu={toMenu} />
+      )}
+      {overlay === 'drillEnd' && drillResult && (
+        <DrillEnd
+          result={drillResult}
+          onAgain={() => { game.restartFrame(); setOverlay(null); }}
+          onPractice={() => { toMenu(); setScreen('practice'); }}
+          onMenu={toMenu}
+        />
       )}
       {overlay === 'left' && (
         <Overlay>

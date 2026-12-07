@@ -3,6 +3,7 @@ import { sfx } from './audio';
 import { planShot, type BotLevel, type BotPlan } from './bot';
 import { CUE_PULL, PHYS, R } from './constants';
 import { cueById } from './cues';
+import { drillById, drillHeadline, drillLeft, drillStats, newDrillState, resolveDrill, setupDrill, type DrillId, type DrillState, type DrillStat } from './drills';
 import { step } from './physics';
 import { drawScene, FLASH_MS, SINK_MS } from './render';
 import { remaining, resolveShot } from './rules';
@@ -31,6 +32,18 @@ export interface Hud {
   me: Player | null;
   /** This device may act now (always true offline, except while busy). */
   myTurn: boolean;
+  /** Practice: unranked training, either a drill or a frame against the AI. */
+  practice: boolean;
+  drill: { id: DrillId; name: string; stats: DrillStat[] } | null;
+  /** Practice: the last shot can be taken back. */
+  canUndo: boolean;
+}
+
+export interface DrillResult {
+  id: DrillId;
+  name: string;
+  headline: string;
+  stats: DrillStat[];
 }
 
 export type GameEvent =
@@ -58,7 +71,12 @@ export class Game {
   paused = false;
   onEvent: (e: GameEvent) => void = () => {};
   onFrameEnd: (r: FrameResult) => void = () => {};
+  onDrillEnd: (r: DrillResult) => void = () => {};
 
+  private practice = false;
+  private drill: DrillState | null = null;
+  /** Practice: the table as it was before the player's last shot. */
+  private undoSnap: { m: Match; drill: DrillState | null } | null = null;
   private net: NetPort | null = null;
   private bot: { p: Player; level: BotLevel } | null = null;
   private botState: { phase: 'think' | 'aim' | 'pull'; at: number; plan?: BotPlan } | null = null;
@@ -105,9 +123,12 @@ export class Game {
     const m = this.match;
     this.hud = m && {
       names: m.names, avatars: m.avatars, scores: [...m.scores], frames: [...m.frames], bestOf: m.bestOf,
-      turn: m.turn, brk: m.brk, on: m.on, remaining: remaining(m), inHand: m.inHand,
+      turn: m.turn, brk: m.brk, on: m.on, remaining: (this.drill && drillLeft(this.drill)) ?? remaining(m), inHand: m.inHand,
       busy: this.sim || !!this.stroke, charging: this.charging, power: this.power, spin: { ...this.spin },
       me: this.human(), myTurn: this.mine(),
+      practice: this.practice,
+      drill: this.drill && { id: this.drill.id, name: drillById(this.drill.id).name, stats: drillStats(this.drill, m) },
+      canUndo: this.practice && !!this.undoSnap && !this.sim && !this.stroke && !this.over && !this.charging,
     };
     this.listeners.forEach((f) => f());
   }
@@ -118,9 +139,12 @@ export class Game {
   setNet(net: NetPort | null) { this.net = net; }
   /** Let the computer play player `p` (or pass null for no bot). Call before startMatch. */
   setBot(level: BotLevel | null, p: Player = 1) { this.bot = level === null ? null : { p, level }; }
+  /** Mark the next match as practice (unranked, shots can be taken back). Call before startMatch. */
+  setPractice(on: boolean) { this.practice = on; this.drill = null; }
   get online() { return !!this.net; }
   /** Which player the person at this device is, when there is exactly one. */
   private human(): Player | null {
+    if (this.drill) return 0;
     if (this.net) return this.net.me;
     if (this.bot) return this.bot.p === 0 ? 1 : 0;
     return null;
@@ -264,6 +288,21 @@ export class Game {
     this.newFrame();
     this.toast(this.breakMsg());
   }
+  /** Solo practice drill: one player, no opponent, no frames. */
+  startDrill(id: DrillId, who: { name: string; avatar: number; cue: string }, theme: string) {
+    this.net = null;
+    this.bot = null;
+    this.practice = true;
+    this.drill = newDrillState(id);
+    this.theme = themeById(theme);
+    this.frameNo = 0;
+    this.match = {
+      names: [who.name, drillById(id).name], avatars: [who.avatar, who.avatar], cues: [who.cue, who.cue], theme, bestOf: 1,
+      frames: [0, 0], highBreak: [0, 0], breaker: 0, turn: 0, scores: [0, 0], brk: 0, on: 'red', balls: [], inHand: true,
+    };
+    this.newFrame();
+    this.toast(drillById(id).goal);
+  }
   private breakMsg() {
     const m = this.match!;
     return m.breaker === this.human() ? 'You break first' : `${m.names[m.breaker]} to break`;
@@ -274,12 +313,20 @@ export class Game {
     this.halt();
     this.over = false;
     this.frameNo++;
+    this.undoSnap = null;
     m.balls = rack();
     m.scores = [0, 0];
     m.brk = 0;
     m.on = 'red';
     m.turn = m.breaker;
     m.inHand = true;
+    if (this.drill) {
+      this.drill = newDrillState(this.drill.id);
+      const s = setupDrill(this.drill.id);
+      m.balls = s.balls;
+      m.on = s.on;
+      m.highBreak = [0, 0];
+    }
     this.aim.a = 0;
     this.setPower(0);
     this.dirty = true;
@@ -289,7 +336,20 @@ export class Game {
   restartFrame() {
     if (this.net) return;
     this.newFrame();
-    this.toast('Frame restarted');
+    this.toast(this.drill ? 'Drill restarted' : 'Frame restarted');
+  }
+  /** Practice: put the table back as it was before the player's last shot. */
+  undo() {
+    const snap = this.undoSnap;
+    if (!this.practice || !snap || this.sim || this.stroke || this.over || !this.match) return;
+    this.halt();
+    this.undoSnap = null;
+    this.match = clone(snap.m);
+    this.drill = snap.drill && clone(snap.drill);
+    this.aim.gap = 0;
+    this.spin = { x: 0, y: 0 };
+    this.toast('Shot taken back');
+    this.setPower(0);
   }
   /** Same device: the player at the table concedes. Online: this device's player concedes. */
   concede() {
@@ -315,6 +375,9 @@ export class Game {
   }
   quit() {
     this.halt();
+    this.undoSnap = null;
+    this.drill = null;
+    this.practice = false;
     this.net = null;
     this.match = null;
     this.emit();
@@ -375,6 +438,7 @@ export class Game {
     this.charging = false;
     this.chargeTick = 0;
     if (this.power > 0.03 && this.canShoot()) {
+      if (this.practice) this.undoSnap = { m: clone(this.match!), drill: this.drill && clone(this.drill) };
       this.net?.send({ t: 'shot', a: this.aim.a, power: this.power, spin: { ...this.spin }, balls: clone(this.match!.balls) });
       this.strike();
     } else this.setPower(0);
@@ -581,6 +645,23 @@ export class Game {
       // Online viewer: wait for the shooter's result.
       if (this.pending) this.applyState(this.pending.msg);
       else this.emit();
+      return;
+    }
+
+    if (this.drill) {
+      const d = this.drill, r = resolveDrill(m, shot, d);
+      if (r.message) this.toast(r.message, r.tone);
+      if (r.tone === 'foul') sfx.foul(); else if (r.tone === 'good') sfx.cheer(m.brk >= 100);
+      if (r.done) {
+        this.halt();
+        this.over = true;
+        this.undoSnap = null;
+        this.emit();
+        sfx.win();
+        this.onDrillEnd({ id: d.id, name: drillById(d.id).name, headline: drillHeadline(d, m), stats: drillStats(d, m) });
+        return;
+      }
+      this.emit();
       return;
     }
 

@@ -146,13 +146,28 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
   return (
     <section className={`play${compact ? ' compact' : ''}${upright ? ' upright-ok' : ''}`}>
       {TOUCH && !upright && <RotatePrompt onSkip={() => setUpright(true)} />}
-      <header className="hud">
-        <PlayerTag hud={hud} i={0} />
-        <div className="fr" aria-label="Frames">
-          <b>{hud.frames[0]}</b><span>Best of {hud.bestOf}</span><b>{hud.frames[1]}</b>
-        </div>
-        <PlayerTag hud={hud} i={1} />
-      </header>
+      {hud.drill ? (
+        <header className="hud drill-hud">
+          <PlayerTag hud={hud} i={0} />
+          <div className="fr drill-fr">
+            <span className="practice-badge">Practice · Unranked</span>
+            <b className="drill-title">{hud.drill.name}</b>
+          </div>
+          <div className="drill-stats" aria-label="Drill stats">
+            {hud.drill.stats.map((s) => (
+              <div key={s.label}><strong key={s.value}>{s.value}</strong><span>{s.label}</span></div>
+            ))}
+          </div>
+        </header>
+      ) : (
+        <header className="hud">
+          <PlayerTag hud={hud} i={0} />
+          <div className="fr" aria-label="Frames">
+            <b>{hud.frames[0]}</b><span>{hud.practice ? 'Practice' : `Best of ${hud.bestOf}`}</span><b>{hud.frames[1]}</b>
+          </div>
+          <PlayerTag hud={hud} i={1} />
+        </header>
+      )}
 
       <div className="arena">
         {!compact && <aside className="rail l">{power}<span className="rail-cap">Power</span></aside>}
@@ -184,10 +199,17 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
         <button className="ib" onClick={onPause} aria-label="Pause menu">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 3v12M13 3v12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
         </button>
+        {hud.practice && (
+          <button className="btn slim undo" disabled={!hud.canUndo} onClick={() => game.undo()} aria-label="Take back your last shot">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            Take back
+          </button>
+        )}
         <div className="st">
-          <span className="pill">Break <b>{hud.brk}</b></span>
+          {hud.practice && !hud.drill && <span className="pill practice-pill">Practice · Unranked</span>}
+          <span className="pill">{hud.drill?.id === 'long' ? 'Run' : 'Break'} <b>{hud.brk}</b></span>
           <span className="pill">On <b><BallChip on={hud.on} />{ballOnLabel(hud.on)}</b></span>
-          <span className="pill">Left <b>{hud.remaining}</b></span>
+          <span className="pill">{hud.drill?.id === 'long' ? 'Shots left' : 'Left'} <b>{hud.remaining}</b></span>
         </div>
         {!compact && hud.inHand && !hud.busy && !waiting && (
           <button className="btn pri place" onClick={() => game.placeCueBall()}>Place ball</button>
