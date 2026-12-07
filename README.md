@@ -2,7 +2,7 @@
 
 Head-to-head snooker: play a friend online with a 5-digit invite code, or play the bot (Rookie, Hustler or Shark). React + TypeScript + Vite; the table is drawn on a canvas.
 
-- Play online: one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Peer-to-peer via PeerJS; while you wait you see the opponent's cue move and "{name} is thinking…"
+- Play online: one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Runs through the app's own server; while you wait you see the opponent's cue move and "{name} is thinking…"
 - Play vs Bot: three levels. The bot plans by simulating candidate shots with the real physics, then adds aim and power error by level (src/game/bot.ts)
 - New players pick a username and avatar on first visit (stored on the device; there are no accounts yet)
 - Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins
@@ -33,13 +33,13 @@ src/
     physics.ts     sub-stepped simulation: friction, collisions, cushions, jaws, pockets, spin
     rules.ts       shot resolution: scoring, fouls, ball on, end of frame
     render.ts      canvas drawing: table, balls, aim guide, cue
-    view.ts        fits the table to the canvas (turns upright on tall screens)
+    view.ts        fits the table to the canvas (always landscape; phones held upright get a rotate prompt)
     audio.ts       synthesised sound effects
     cues.ts        cue skins (gradient + strike pitch)
     settings.ts    saved player settings (localStorage), useSettings hook
     engine.ts      Game class: match state, loop, input, online turns; React reads it via useSyncExternalStore
   net/
-    link.ts        PeerJS connection: host with a 5-digit code, join, heartbeat, disconnect detection
+    link.ts        relay connection: host with a 5-digit code, join, heartbeat, auto-reconnect
     protocol.ts    messages exchanged during an online match
   components/      Home, Lobby (online), Onboard (username), Setup (vs bot), Settings, Play (HUD, table, controls), PauseMenu, FrameEnd, Rules
 ```
@@ -55,8 +55,10 @@ Pocket size is set by `CM`, `MM` and `CAPTURE` in the same file.
 The host is player 1 and picks the match length; the table style comes from the host's settings.
 Both devices simulate each shot from the same start position with a fixed physics step; the shooter's
 device then sends the authoritative result (score, fouls, ball positions), so the two tables can't drift apart.
-Connections are brokered by the free public PeerJS server (0.peerjs.com); game data then flows directly between
-the two browsers. If either player leaves or the connection drops for 12 seconds, the other sees "left the game".
+Game data goes through the app's own WebSocket relay (`relay.mjs`, served at `/ws` by `server.mjs` in production and by the Vite
+dev server locally), so it works on any network. A dropped connection resumes automatically: the server holds the
+player's seat and any messages for 90 seconds, and the other player sees a "reconnecting" banner. Only a real quit,
+or 90 seconds without coming back, shows "left".
 
 ## Rules simplifications
 
