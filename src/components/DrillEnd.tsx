@@ -1,6 +1,7 @@
 import type { DrillResult } from '../game/engine';
 import Overlay from './Overlay';
 import { PracticeBadge } from './Practice';
+import Trophy from './Trophy';
 
 interface Props {
   result: DrillResult;
@@ -13,6 +14,7 @@ export default function DrillEnd({ result: r, onAgain, onPractice, onMenu }: Pro
   return (
     <Overlay className="end drill-end">
       <div className="end-burst" aria-hidden="true" />
+      <Trophy label="DRILL DONE" />
       <PracticeBadge />
       <h2>{r.name}: done</h2>
       <p className="lead">{r.headline}</p>

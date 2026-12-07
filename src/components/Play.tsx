@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Game, Hud } from '../game/engine';
-import { ballOnLabel } from '../game/rules';
+import { ballOnLabel, goalText } from '../game/rules';
 import type { Player } from '../game/types';
 import Avatar from './Avatar';
 import BallChip from './BallChip';
@@ -67,7 +67,7 @@ function PlayerTag({ hud, i }: { hud: Hud; i: Player }) {
   );
 }
 
-export default function Play({ game, active, toast, onPause }: { game: Game; active: boolean; toast: ToastState; onPause: () => void }) {
+export default function Play({ game, active, toast, onPause, onRules }: { game: Game; active: boolean; toast: ToastState; onPause: () => void; onRules: () => void }) {
   const hud = useSyncExternalStore(game.subscribe, game.getHud);
   const compact = useCompact();
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -131,11 +131,14 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
   const waiting = !hud.myTurn;
   const lockShot = hud.busy || hud.inHand || waiting;
   const who = hud.me === null ? `${hud.names[hud.turn]}: ` : 'Your turn: ';
+  // The goal ("Pot a red: 1 point") is always shown; how to use the controls only for the first couple of shots.
+  const goal = goalText(hud.on);
+  const how = compact ? 'Drag the table to aim, pull the bar to shoot.' : 'Drag on the table to aim, pull the power bar to shoot.';
   const hint = waiting
-    ? <>{hud.names[hud.turn]} is {hud.inHand ? 'placing the cue ball' : 'thinking'}<span className="dots" aria-hidden="true"><i /><i /><i /></span></>
+    ? <>{hud.names[hud.turn]} is {hud.inHand ? 'placing the white' : 'thinking'}<span className="dots" aria-hidden="true"><i /><i /><i /></span></>
     : hud.inHand
-      ? `${who}drag the cue ball inside the D, then place it`
-      : compact ? `${who}drag the table to aim, pull the bar to shoot` : `${who}drag on the table to aim, pull the power bar to shoot`;
+      ? `${who}drag the white ball inside the D, then let go`
+      : <>{who}<b className="goal">{goal}</b>{hud.learning && <span className="how"> · {how}</span>}</>;
   const power = (
     <PowerBar vertical={!compact} power={hud.power} charging={hud.charging} disabled={lockShot}
       onCharge={(p) => game.charge(p)} onRelease={() => game.release()} />
@@ -199,6 +202,7 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
         <button className="ib" onClick={onPause} aria-label="Pause menu">
           <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M5 3v12M13 3v12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
         </button>
+        <button className="ib rules-ib" onClick={onRules} aria-label="How to play">?</button>
         {hud.practice && (
           <button className="btn slim undo" disabled={!hud.canUndo} onClick={() => game.undo()} aria-label="Take back your last shot">
             <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>

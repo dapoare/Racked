@@ -1,4 +1,3 @@
-import { music } from './music';
 import { getSettings, subscribeSettings } from './settings';
 
 /** Synthesised sound set (no audio files). One shared instance: `sfx`. */
@@ -21,8 +20,6 @@ class Sfx {
         this.master = this.ctx.createGain();
         this.master.connect(this.ctx.destination);
         this.applyVolume();
-        // The soundtrack runs through the same output, so the volume slider and sound switch cover it too.
-        music.attach(this.ctx, this.master);
       }
       if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     } catch {

@@ -1,6 +1,7 @@
 import type { FrameResult, Player } from '../game/types';
 import Avatar from './Avatar';
 import Overlay from './Overlay';
+import Trophy from './Trophy';
 
 interface Props {
   result: FrameResult;
@@ -26,6 +27,10 @@ export default function FrameEnd({ result: r, me, practice, onNext, onMenu }: Pr
   return (
     <Overlay className={`end${me !== null && !youWon ? ' lost' : ''}`}>
       <div className="end-burst" aria-hidden="true" />
+      {/* The winner gets the gold cup; a player who lost on this device sees a silver runner-up cup. */}
+      {me !== null && !youWon
+        ? <Trophy label="RUNNER-UP" silver />
+        : <Trophy label={r.matchWon ? 'CHAMPION' : 'WINNER'} />}
       {practice && <span className="practice-badge">Practice · Unranked</span>}
       <h2>{title}</h2>
       <p className="lead">{how}</p>

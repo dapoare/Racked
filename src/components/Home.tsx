@@ -177,8 +177,12 @@ export default function Home({ onOnline, onBot, onPractice, onRules, onSettings 
 
       <header className="home-top">
         <button className="me-chip" onClick={onSettings} aria-label="Your profile and settings">
-          <Avatar id={s.avatar} size={34} />
-          <span>{displayName(s)}</span>
+          <span className="me-chip-av"><Avatar id={s.avatar} size={36} /></span>
+          <span className="me-chip-txt">
+            <b>{displayName(s)}</b>
+            <small>Profile</small>
+          </span>
+          <svg className="me-chip-go" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>
         <button className="ib" onClick={onSettings} aria-label="Settings"><SlidersIcon /></button>
       </header>

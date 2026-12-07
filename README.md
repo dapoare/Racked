@@ -6,9 +6,7 @@ Head-to-head snooker: play a friend online with a 5-digit invite code, or play t
 - Play vs Bot: three levels. The bot plans by simulating candidate shots with the real physics, then adds aim and power error by level (src/game/bot.ts)
 - Practice (unranked): solo drills (Long potting, Colours clearance, The line-up, Free table) or a one-frame session against the AI. You can take back any shot and restart anytime, and nothing counts as a match (src/game/drills.ts)
 - New players pick a username and avatar on first visit (stored on the device; there are no accounts yet)
-- Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins
-- Background soundtrack: an original lounge loop synthesised in a worker (src/game/soundtrack.ts), played gaplessly at a fixed level under the effects; switch it off in Settings or the pause menu
-- Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
+- Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins- Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
 - Animated intro: the break, every ball potted, then the logo bursts in
 - Pick avatars and one of eight table styles (Classic, Tournament, Crimson, Neon Night, Royal, Arctic, Carbon, Sunset)
 - Controls: drag the table to aim, fine-aim wheel, pull-and-release power bar, drag-to-set spin; hold Space to charge on desktop

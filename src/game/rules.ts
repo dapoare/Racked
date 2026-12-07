@@ -19,6 +19,16 @@ export function remaining(m: Match): number {
 
 export const ballOnLabel = (on: BallOn) => (on === 'colour' ? 'Any colour' : on[0].toUpperCase() + on.slice(1));
 
+/** The balls the striker may hit first, so the table can light them up. */
+export const targetKinds = (on: BallOn): BallKind[] => (on === 'red' ? ['red'] : on === 'colour' ? ORDER : [on]);
+
+/** What to do right now, in plain words. */
+export function goalText(on: BallOn): string {
+  if (on === 'red') return 'Pot a red: 1 point';
+  if (on === 'colour') return 'Now pot any colour: 2 to 7 points';
+  return `Colours in order: pot the ${on}, ${VAL[on]} point${VAL[on] === 1 ? '' : 's'}`;
+}
+
 const penaltyValue = (c: BallKind) => (c === 'cue' ? 4 : VAL[c]);
 const other = (p: Player): Player => (p === 0 ? 1 : 0);
 
@@ -66,14 +76,14 @@ export function resolveShot(m: Match, shot: Shot): Outcome {
   let nominated: SpotColour | null = null;
 
   if (!first) {
-    foul = true; why = 'missed the ball on';
+    foul = true; why = 'missed every ball';
     if (on !== 'red' && on !== 'colour') penalty = Math.max(penalty, VAL[on]);
   } else if (on === 'red') {
-    if (first !== 'red') { foul = true; why = `hit the ${first} first`; penalty = Math.max(penalty, penaltyValue(first)); }
+    if (first !== 'red') { foul = true; why = `hit the ${first}, but a red was needed`; penalty = Math.max(penalty, penaltyValue(first)); }
   } else if (on === 'colour') {
-    if (first === 'red' || first === 'cue') { foul = true; why = 'hit a red first'; } else nominated = first;
+    if (first === 'red' || first === 'cue') { foul = true; why = 'hit a red, but a colour was needed'; } else nominated = first;
   } else if (first !== on) {
-    foul = true; why = `hit the ${first} first`; penalty = Math.max(penalty, VAL[on], penaltyValue(first));
+    foul = true; why = `hit the ${first}, but the ${on} was needed`; penalty = Math.max(penalty, VAL[on], penaltyValue(first));
   }
 
   for (const c of pots) {
@@ -81,11 +91,11 @@ export function resolveShot(m: Match, shot: Shot): Outcome {
     if (!legal) {
       foul = true;
       penalty = Math.max(penalty, penaltyValue(c));
-      if (!why) why = c === 'cue' ? 'potted the cue ball' : `potted the ${c}`;
+      if (!why) why = c === 'cue' ? 'potted the white' : `potted the ${c} by mistake`;
     }
   }
   const inOff = pots.includes('cue');
-  if (inOff && !why.includes('cue')) why += ' and went in-off';
+  if (inOff && !why.includes('white')) why += ', and the white went in';
 
   const colourPots = pots.filter((c): c is SpotColour => c !== 'red' && c !== 'cue');
 
@@ -97,14 +107,14 @@ export function resolveShot(m: Match, shot: Shot): Outcome {
     endTurn(m);
     m.on = nextOn(m, on);
     if (inOff) { m.inHand = true; returnCueBall(m.balls); }
-    return { kind: 'continue', message: `Foul: ${striker} ${why}. ${penalty} to ${m.names[opp]}${inOff ? ', ball in hand' : ''}` };
+    return { kind: 'continue', message: `Foul! ${striker} ${why}. +${penalty} to ${m.names[opp]}${inOff ? ', who places the white' : ''}` };
   }
 
   const pts = pots.reduce((s, c) => s + (c === 'cue' ? 0 : VAL[c]), 0);
   if (!pts) {
     const msg = endTurn(m);
     m.on = nextOn(m, on);
-    return { kind: 'continue', message: `${msg}${m.names[m.turn]} to play` };
+    return { kind: 'continue', message: `${msg}Nothing potted. ${m.names[m.turn]} to play` };
   }
 
   addToBreak(m, pts);

@@ -25,9 +25,7 @@ export default function PauseMenu({ online, vsBot, drill, concedeName, onClose, 
         <button className="btn pri" onClick={onClose}>{online ? 'Back to the table' : 'Resume'}</button>
         {!online && <button className="btn" onClick={onRestart}>{drill ? 'Restart drill' : 'Restart frame'}</button>}
         <button className="btn" onClick={onRules}>How to play</button>
-        <button className="btn" onClick={() => updateSettings({ sound: !s.sound })} aria-pressed={s.sound}>Sound: {s.sound ? 'on' : 'off'}</button>
-        {s.sound && <button className="btn" onClick={() => updateSettings({ music: !s.music })} aria-pressed={s.music}>Music: {s.music ? 'on' : 'off'}</button>}
-        {!drill && <button className="btn warn" onClick={onConcede}>{online || vsBot ? 'Concede this frame' : `Concede frame${concedeName ? ` (${concedeName})` : ''}`}</button>}
+        <button className="btn" onClick={() => updateSettings({ sound: !s.sound })} aria-pressed={s.sound}>Sound: {s.sound ? 'on' : 'off'}</button>        {!drill && <button className="btn warn" onClick={onConcede}>{online || vsBot ? 'Concede this frame' : `Concede frame${concedeName ? ` (${concedeName})` : ''}`}</button>}
         <button className="btn" onClick={onQuit}>{online ? 'Leave game' : 'Quit to main menu'}</button>
       </div>
     </Overlay>

@@ -96,7 +96,10 @@ function accessory(a: AvatarSpec) {
   }
 }
 
-const BOT_COLOURS = [['#3de07a', '#14532d'], ['#39d5ff', '#0c4a6e'], ['#ff3655', '#5f0f1c']];
+/** The one background behind every player avatar: a soft slate, lighter at the top. */
+const AVATAR_BG = ['#4a5370', '#262b3b'];
+
+const BOT_COLOURS =[['#3de07a', '#14532d'], ['#39d5ff', '#0c4a6e'], ['#ff3655', '#5f0f1c']];
 
 /** The computer opponent: a robot head whose colour shows its level. Eyes blink, antenna glows. */
 function BotAvatar({ level, size, className }: { level: number; size: number; className: string }) {
@@ -134,15 +137,18 @@ export default function Avatar({ id, size = 48, className = '' }: { id: number; 
 
 function HumanAvatar({ id, size, className }: { id: number; size: number; className: string }) {
   const a = AVATARS[((id % AVATARS.length) + AVATARS.length) % AVATARS.length];
-  const clip = useId();
+  const clip = useId(), bg = `${clip}-bg`;
   const hair = hairParts(a);
   const hasEyewear = a.acc === 'shades' || a.acc === 'visor';
   return (
     <svg className={`avatar ${className}`} width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={a.name}>
-      <defs><clipPath id={clip}><circle cx="50" cy="50" r="50" /></clipPath></defs>
+      <defs>
+        <clipPath id={clip}><circle cx="50" cy="50" r="50" /></clipPath>
+        {/* Every player avatar shares one background, so they read as a set. */}
+        <radialGradient id={bg} cx="50%" cy="30%" r="75%"><stop offset="0" stopColor={AVATAR_BG[0]} /><stop offset="1" stopColor={AVATAR_BG[1]} /></radialGradient>
+      </defs>
       <g clipPath={`url(#${clip})`}>
-        <rect width="100" height="100" fill={a.bg} />
-        <path d="M0 100 L100 0 L100 100Z" fill="#000" opacity=".08" />
+        <rect width="100" height="100" fill={`url(#${bg})`} />
         {hair.back}
         <path d="M12 104 C14 80 31 71 50 71 C69 71 86 80 88 104 Z" fill={a.shirt} />
         <path d="M42 71 L50 80 L58 71" fill="none" stroke={shade(a.shirt, -0.3)} strokeWidth="2" />

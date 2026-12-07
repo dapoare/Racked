@@ -1,4 +1,4 @@
-﻿import type { GameMsg, NetToast } from '../net/protocol';
+import type { GameMsg, NetToast } from '../net/protocol';
 import { sfx } from './audio';
 import { planShot, type BotLevel, type BotPlan } from './bot';
 import { CUE_PULL, PHYS, R } from './constants';
@@ -6,7 +6,7 @@ import { cueById } from './cues';
 import { drillById, drillHeadline, drillLeft, drillStats, newDrillState, resolveDrill, setupDrill, type DrillId, type DrillState, type DrillStat } from './drills';
 import { step } from './physics';
 import { drawScene, FLASH_MS, SINK_MS } from './render';
-import { remaining, resolveShot } from './rules';
+import { remaining, resolveShot, targetKinds } from './rules';
 import { getSettings } from './settings';
 import { placeInD, rack } from './table';
 import { themeById, type TableTheme } from './themes';
@@ -37,6 +37,8 @@ export interface Hud {
   drill: { id: DrillId; name: string; stats: DrillStat[] } | null;
   /** Practice: the last shot can be taken back. */
   canUndo: boolean;
+  /** The player here has taken fewer than two shots this match: keep showing how the controls work. */
+  learning: boolean;
 }
 
 export interface DrillResult {
@@ -77,6 +79,8 @@ export class Game {
   private drill: DrillState | null = null;
   /** Practice: the table as it was before the player's last shot. */
   private undoSnap: { m: Match; drill: DrillState | null } | null = null;
+  /** Shots taken by the player at this device since the match started. */
+  private shotsTaken = 0;
   private net: NetPort | null = null;
   private bot: { p: Player; level: BotLevel } | null = null;
   private botState: { phase: 'think' | 'aim' | 'pull'; at: number; plan?: BotPlan } | null = null;
@@ -129,6 +133,7 @@ export class Game {
       practice: this.practice,
       drill: this.drill && { id: this.drill.id, name: drillById(this.drill.id).name, stats: drillStats(this.drill, m) },
       canUndo: this.practice && !!this.undoSnap && !this.sim && !this.stroke && !this.over && !this.charging,
+      learning: this.shotsTaken < 2,
     };
     this.listeners.forEach((f) => f());
   }
@@ -281,6 +286,7 @@ export class Game {
   startMatch(cfg: MatchConfig) {
     this.theme = themeById(cfg.theme);
     this.frameNo = 0;
+    this.shotsTaken = 0;
     this.match = {
       names: cfg.names, avatars: cfg.avatars, cues: cfg.cues, theme: cfg.theme, bestOf: cfg.bestOf, frames: [0, 0], highBreak: [0, 0],
       breaker: cfg.breaker, turn: cfg.breaker, scores: [0, 0], brk: 0, on: 'red', balls: rack(), inHand: true,
@@ -296,6 +302,7 @@ export class Game {
     this.drill = newDrillState(id);
     this.theme = themeById(theme);
     this.frameNo = 0;
+    this.shotsTaken = 0;
     this.match = {
       names: [who.name, drillById(id).name], avatars: [who.avatar, who.avatar], cues: [who.cue, who.cue], theme, bestOf: 1,
       frames: [0, 0], highBreak: [0, 0], breaker: 0, turn: 0, scores: [0, 0], brk: 0, on: 'red', balls: [], inHand: true,
@@ -439,6 +446,7 @@ export class Game {
     this.chargeTick = 0;
     if (this.power > 0.03 && this.canShoot()) {
       if (this.practice) this.undoSnap = { m: clone(this.match!), drill: this.drill && clone(this.drill) };
+      this.shotsTaken++;
       this.net?.send({ t: 'shot', a: this.aim.a, power: this.power, spin: { ...this.spin }, balls: clone(this.match!.balls) });
       this.strike();
     } else this.setPower(0);
@@ -695,6 +703,8 @@ export class Game {
       sink: this.sink,
       flashes: this.flashes,
       hand: m.inHand && !this.sim,
+      // Light up the balls the player is allowed to hit, so the rules are visible on the table.
+      targets: this.mine() && !this.sim && !this.stroke ? targetKinds(m.on) : undefined,
     });
   }
 }

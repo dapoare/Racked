@@ -2,7 +2,7 @@ import { BAULK, CM, COL, CUSH, DR, H, MM, POCKETS, R, RAIL, SPOT, W } from './co
 import { CUES, type CueSkin } from './cues';
 import { castAim } from './physics';
 import { THEMES, type TableTheme } from './themes';
-import type { Ball, Flash, Sink } from './types';
+import type { Ball, BallKind, Flash, Sink } from './types';
 import { toScreen, type View } from './view';
 
 export interface DrawOptions {
@@ -19,6 +19,8 @@ export interface DrawOptions {
   sink?: Sink[];
   /** Ball in hand: highlight the D and ring the cue ball. */
   hand?: boolean;
+  /** Balls the player may hit first: drawn with a soft glow and ring so the rules are visible. */
+  targets?: BallKind[];
 }
 
 export const SINK_MS = 220;
@@ -124,10 +126,17 @@ function drawGuide(x: CanvasRenderingContext2D, v: View, balls: Ball[], a: numbe
   }
 }
 
-function drawBalls(x: CanvasRenderingContext2D, v: View, balls: Ball[], sink: Sink[]) {
+function drawBalls(x: CanvasRenderingContext2D, v: View, balls: Ball[], sink: Sink[], targets: BallKind[]) {
   const r = R * v.k, now = performance.now();
   // Balls are drawn in screen space so the light always falls from the top of the screen.
   const list = balls.filter((b) => !b.off).map((b) => ({ c: b.c, p: toScreen(v.m, b.x, b.y), s: 1, a: 1 }));
+  // Legal targets: a soft halo underneath and a crisp ring around each.
+  for (const q of list) {
+    if (!targets.includes(q.c)) continue;
+    const g = x.createRadialGradient(q.p.x, q.p.y, r * 0.9, q.p.x, q.p.y, r * 2.1);
+    g.addColorStop(0, 'rgba(255,255,220,.45)'); g.addColorStop(1, 'rgba(255,255,220,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(q.p.x, q.p.y, r * 2.1, 0, Math.PI * 2); x.fill();
+  }
   for (const s of sink) {
     const t = Math.min(1, (now - s.t0) / SINK_MS), e = 1 - (1 - t) ** 2;
     list.push({ c: s.c, p: toScreen(v.m, s.x + (s.tx - s.x) * e, s.y + (s.ty - s.y) * e), s: 1 - 0.4 * t, a: 1 - t });
@@ -145,6 +154,10 @@ function drawBalls(x: CanvasRenderingContext2D, v: View, balls: Ball[], sink: Si
     g = x.createRadialGradient(p.x - rr * 0.38, p.y - rr * 0.45, 0, p.x - rr * 0.38, p.y - rr * 0.45, rr * 0.38);
     g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
     x.fillStyle = g; x.beginPath(); x.arc(p.x, p.y, rr, 0, Math.PI * 2); x.fill();
+    if (q.s === 1 && targets.includes(q.c)) {
+      x.strokeStyle = 'rgba(255,255,235,.85)'; x.lineWidth = Math.max(1.2, 1.4 * v.d);
+      x.beginPath(); x.arc(p.x, p.y, rr * 1.45, 0, Math.PI * 2); x.stroke();
+    }
   }
   x.globalAlpha = 1;
 }
@@ -189,7 +202,7 @@ export function drawScene(cv: HTMLCanvasElement, v: View, balls: Ball[], o: Draw
     x.beginPath(); x.arc(p.x, p.y, R * v.k * (1 + e * 3.2), 0, Math.PI * 2); x.stroke();
   }
   x.globalAlpha = 1;
-  drawBalls(x, v, balls, o.sink ?? []);
+  drawBalls(x, v, balls, o.sink ?? [], o.targets ?? []);
   if (!cue) return;
   if (o.hand && !cue.off) {
     const p = toScreen(v.m, cue.x, cue.y);
