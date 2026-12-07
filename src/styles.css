@@ -182,7 +182,12 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -.01
 .fr span { font-family: var(--ui); color: var(--mute); font-size: 12px; font-weight: 700; white-space: nowrap; }
 .arena { display: grid; grid-template-columns: 104px minmax(0, 1fr) 112px; min-height: 0; }
 .play.compact .arena { grid-template-columns: minmax(0, 1fr); }
-.rail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px 10px; }
+.rail { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 14px 10px; min-height: 0; }
+/* long controls: the power bar and fine-aim wheel run the full height of their rails */
+.rail.l .power.v { flex: 1; height: auto; min-height: 160px; }
+.rail.r .rail-group { flex: 1; min-height: 0; }
+.wheel.v { flex: 1; min-height: 0; }
+.wheel.v .wheel-grip { flex: 1; min-height: 90px; }
 .rail.r { gap: 26px; }
 .rail-group { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .rail-cap { font-family: var(--display); font-size: 13px; color: var(--mute); }
@@ -204,12 +209,12 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -.01
 
 /* power bar */
 .power { position: relative; overflow: hidden; touch-action: none; cursor: grab; background: var(--room); border: 2px solid var(--line); box-shadow: inset 0 4px 14px rgba(0, 0, 0, .6); }
-.power.v { width: 64px; height: min(62vh, 440px); border-radius: 22px; }
+.power.v { width: 72px; height: min(62vh, 440px); border-radius: 22px; }
 .power.h { flex: 1; height: 64px; border-radius: 20px; min-width: 120px; }
 .power.charging { cursor: grabbing; border-color: var(--gold); }
 .power.off { opacity: .4; cursor: default; }
 .power-fill { position: absolute; left: 0; top: 0; background: linear-gradient(180deg, var(--green), var(--gold) 55%, var(--red)); }
-.power.v .power-fill { width: 100%; background-size: 100% min(62vh, 440px); }
+.power.v .power-fill { width: 100%; }
 .power.h .power-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--gold) 55%, var(--red)); }
 .power-cue { position: absolute; pointer-events: none; transition: transform .05s linear; }
 .power.v .power-cue { left: 50%; top: 4%; width: 14px; height: 24%; margin-left: -7px; border-radius: 7px 7px 4px 4px; background: linear-gradient(180deg, #3f86c4 0 4%, #f3ecdc 4% 12%, #e7cd9b 12% 70%, #3a2216 70%); box-shadow: 0 4px 10px rgba(0, 0, 0, .5); }
@@ -231,7 +236,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 800; letter-spacing: -.01
 .wheel.off { opacity: .4; }
 .wheel-grip { touch-action: none; cursor: grab; border-radius: 14px; border: 2px solid var(--line);
   background-color: #1a2520; background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, .16) 0 3px, transparent 3px 11px); box-shadow: inset 0 0 14px rgba(0, 0, 0, .8); }
-.wheel.v .wheel-grip { width: 56px; height: 170px; background-image: repeating-linear-gradient(180deg, rgba(255, 255, 255, .16) 0 3px, transparent 3px 11px); }
+.wheel.v .wheel-grip { width: 60px; height: 170px; background-image: repeating-linear-gradient(180deg, rgba(255, 255, 255, .16) 0 3px, transparent 3px 11px); }
 .wheel.h .wheel-grip { width: clamp(90px, 26vw, 160px); height: 52px; }
 .wheel-grip:active { cursor: grabbing; border-color: var(--chalk); }
 .wheel-btn { width: 44px; height: 40px; border-radius: 13px; border: 2px solid var(--line); background: var(--panel2); display: grid; place-items: center; box-shadow: 0 3px 0 rgba(0, 0, 0, .5); }
@@ -678,13 +683,13 @@ kbd { font: 700 13px var(--ui); border: 2px solid var(--line); border-bottom-wid
   .sc { font-size: 34px; }
   .fr { font-size: 26px; }
   .name { font-size: 15px; }
-  .arena { grid-template-columns: 84px minmax(0, 1fr) 92px; }
+  .arena { grid-template-columns: 92px minmax(0, 1fr) 100px; }
   .rail { padding: 8px 6px; gap: 6px; }
   .rail.r { gap: 10px; }
   .rail-cap, .spin-label { display: none; }
-  .power.v { width: 56px; height: calc(100vh - 150px); border-radius: 18px; }
-  .wheel.v .wheel-grip { width: 50px; height: calc(100vh - 290px); min-height: 60px; }
-  .wheel-btn { width: 40px; height: 34px; }
+  .power.v { width: 70px; border-radius: 20px; }
+  .wheel.v .wheel-grip { width: 62px; min-height: 60px; }
+  .wheel-btn { width: 62px; height: 36px; }
   .stage { --lane: 40px; }
   .hint, .lane .toast { font-size: 13px; padding: 5px 12px; }
   .bar { padding: 6px 14px max(6px, env(safe-area-inset-bottom)); }
@@ -775,3 +780,14 @@ kbd { font: 700 13px var(--ui); border: 2px solid var(--line); border-bottom-wid
   *, *::before, *::after { transition: none !important; animation: none !important; }
   .intro-logo, .intro-tag { opacity: 1 !important; transform: none !important; filter: none !important; }
 }
+
+/* ---------- rotate prompt: the table is landscape ---------- */
+.rotate { display: none; }
+@media (orientation: portrait) and (pointer: coarse) {
+  .play:not(.upright-ok) .rotate { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; background: radial-gradient(80% 60% at 50% 40%, rgba(255, 54, 85, .12), transparent), rgba(7, 8, 13, .97); animation: fade .25s ease-out; }
+}
+.rotate h2 { margin: 6px 0 0; font-size: 24px; }
+.rotate p { margin: 0 0 8px; max-width: 300px; color: var(--mute); font-size: 14px; line-height: 1.5; }
+.rotate .btn { min-width: 220px; }
+.rotate-phone { color: var(--ink); animation: turn-phone 2.4s cubic-bezier(.6, 0, .3, 1) infinite; }
+@keyframes turn-phone { 0%, 20% { transform: rotate(0); } 55%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }

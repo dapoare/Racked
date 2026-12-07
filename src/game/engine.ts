@@ -1,4 +1,4 @@
-import type { GameMsg, NetToast } from '../net/protocol';
+﻿import type { GameMsg, NetToast } from '../net/protocol';
 import { sfx } from './audio';
 import { planShot, type BotLevel, type BotPlan } from './bot';
 import { CUE_PULL, PHYS, R } from './constants';
@@ -249,7 +249,7 @@ export class Game {
   }
   private resize() {
     if (!this.canvas) return;
-    this.view = fitCanvas(this.canvas, true);
+    this.view = fitCanvas(this.canvas, false);
     this.dirty = true;
   }
 

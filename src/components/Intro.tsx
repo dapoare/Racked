@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+﻿import { useCallback, useEffect, useRef, useState } from 'react';
 import Logo from '../brand/Logo';
 import { CAPTURE, CUE_PULL, H, POCKETS, W } from '../game/constants';
 import { step } from '../game/physics';
@@ -48,8 +48,8 @@ export default function Intro({ theme, onDone }: { theme?: string; onDone: () =>
     if (!cv) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tableTheme = themeById(theme);
-    let view = fitCanvas(cv, true);
-    const ro = new ResizeObserver(() => { view = fitCanvas(cv, true); });
+    let view = fitCanvas(cv, false);
+    const ro = new ResizeObserver(() => { view = fitCanvas(cv, false); });
     ro.observe(cv);
 
     const balls = rack();

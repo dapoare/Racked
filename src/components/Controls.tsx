@@ -39,7 +39,10 @@ export function PowerBar({ vertical, power, charging, disabled, onCharge, onRele
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       role="slider" aria-label="Shot power: pull and release to shoot" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
     >
-      <div className="power-fill" style={vertical ? { height: `${pct}%` } : { width: `${pct}%` }} />
+      {/* the gradient is sized to the whole track, so colours stay put as the fill grows */}
+      <div className="power-fill" style={vertical
+        ? { height: `${pct}%`, backgroundSize: `100% ${pct ? 10000 / pct : 100}%` }
+        : { width: `${pct}%`, backgroundSize: `${pct ? 10000 / pct : 100}% 100%` }} />
       <div className="power-cue" style={vertical ? { transform: `translateY(${power * 80}%)` } : { transform: `translateX(${power * 80}%)` }} />
       <span className="power-label">{charging ? `${pct}%` : vertical ? 'Pull' : 'Pull to shoot'}</span>
       {!charging && !disabled && <span className="power-hint" aria-hidden="true" />}

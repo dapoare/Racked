@@ -20,6 +20,35 @@ function useCompact() {
   return compact;
 }
 
+const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+type LockableOrientation = ScreenOrientation & { lock?: (o: 'landscape') => Promise<void> };
+/** Full screen + landscape lock where the browser allows it (Android); iOS just ignores it. */
+async function goLandscape() {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    await (screen.orientation as LockableOrientation | undefined)?.lock?.('landscape');
+  } catch { /* not supported or no user gesture: the rotate prompt covers it */ }
+}
+
+/** The table is landscape, so a phone held upright is asked to turn sideways. */
+function RotatePrompt({ onSkip }: { onSkip: () => void }) {
+  return (
+    <div className="rotate" role="dialog" aria-label="Turn your phone sideways">
+      <svg className="rotate-phone" width="92" height="92" viewBox="0 0 92 92" aria-hidden="true">
+        <rect x="31" y="14" width="30" height="58" rx="6" fill="none" stroke="currentColor" strokeWidth="4" />
+        <circle cx="46" cy="64" r="2.5" fill="currentColor" />
+        <path d="M74 36a30 30 0 0 0-14-20" fill="none" stroke="var(--gold)" strokeWidth="4" strokeLinecap="round" />
+        <path d="M60 9l1 8-8 1" fill="none" stroke="var(--gold)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <h2>Turn your phone sideways</h2>
+      <p>The table plays in landscape, with the power bar and aim controls along the sides.</p>
+      <button className="btn pri" onClick={() => void goLandscape()}>Go full screen</button>
+      <button className="btn ghost slim" onClick={onSkip}>Stay upright</button>
+    </div>
+  );
+}
+
 function PlayerTag({ hud, i }: { hud: Hud; i: Player }) {
   const on = hud.turn === i;
   const remote = hud.me !== null && hud.me !== i;
@@ -43,6 +72,7 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
   const compact = useCompact();
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const [upright, setUpright] = useState(false);
 
   useEffect(() => {
     const cv = canvas.current;
@@ -50,6 +80,16 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
     game.attach(cv);
     return () => game.detach();
   }, [game]);
+
+  // Phones: try landscape full screen straight away (works while the Start tap still counts as a gesture).
+  useEffect(() => {
+    if (!TOUCH) return;
+    void goLandscape();
+    return () => {
+      try { (screen.orientation as LockableOrientation | undefined)?.unlock?.(); } catch { /* unsupported */ }
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    };
+  }, []);
 
   // Keyboard: arrows fine-aim, hold Space to charge and release to shoot.
   useEffect(() => {
@@ -104,7 +144,8 @@ export default function Play({ game, active, toast, onPause }: { game: Game; act
   const spin = <SpinPad spin={hud.spin} size={compact ? 52 : 76} disabled={hud.busy || waiting} onChange={(x, y) => game.setSpin(x, y)} />;
 
   return (
-    <section className={`play${compact ? ' compact' : ''}`}>
+    <section className={`play${compact ? ' compact' : ''}${upright ? ' upright-ok' : ''}`}>
+      {TOUCH && !upright && <RotatePrompt onSkip={() => setUpright(true)} />}
       <header className="hud">
         <PlayerTag hud={hud} i={0} />
         <div className="fr" aria-label="Frames">
