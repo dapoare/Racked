@@ -9,11 +9,16 @@ import { WebSocketServer } from 'ws';
 const GRACE_MS = 90_000;
 /** Messages held for a player who is reconnecting. */
 const QUEUE_MAX = 500;
+/** An invite code nobody has used expires after this long. */
+export const CODE_TTL = 10 * 60_000;
+/** Expired and finished codes are remembered this long, so a late joiner is told the code expired. */
+const RETIRED_MS = 60 * 60_000;
 
 /**
  * Wire protocol, all JSON text frames. Server → client control messages start with "_":
- *  connect /ws?host=1                 -> {t:'_code', code, token}
- *  connect /ws?join=<code>            -> joiner {t:'_open', token}, host {t:'_open'}; or {t:'_err', e:'not-found'|'full'}
+ *  connect /ws?host=1                 -> {t:'_code', code, token, ttl}
+ *  connect /ws?join=<code>            -> joiner {t:'_open', token}, host {t:'_open'}; or {t:'_err', e:'not-found'|'expired'|'full'}
+ *  nobody joins within CODE_TTL       -> host {t:'_expired'}, and the code is retired
  *  connect /ws?resume=<code>&token=…  -> {t:'_resumed', paired}, other side {t:'_back'}; or {t:'_err', e:'expired'}
  *  a player's socket drops            -> other side {t:'_away'}; after GRACE_MS without a resume, {t:'_closed'}
  *  {t:'_hb'} every 10 s so clients can tell a dead socket from a quiet one
@@ -21,7 +26,11 @@ const QUEUE_MAX = 500;
  */
 export function attachRelay(server, path = '/ws') {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  /** RACKED_CODE_TTL_MS shortens the expiry for testing. */
+  const codeTtl = Number(process.env.RACKED_CODE_TTL_MS) || CODE_TTL;
   const rooms = new Map();
+  /** code -> when it stopped being usable (expired, cancelled or finished). */
+  const retired = new Map();
   const send = (ws, m) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
   const newSlot = () => ({ ws: null, token: randomBytes(12).toString('hex'), queue: [], timer: null, left: false });
 
@@ -33,7 +42,10 @@ export function attachRelay(server, path = '/ws') {
   });
 
   function drop(room) {
+    if (rooms.get(room.code) !== room) return;
     rooms.delete(room.code);
+    retired.set(room.code, Date.now());
+    clearTimeout(room.expiry);
     for (const s of room.slots) if (s) { clearTimeout(s.timer); s.ws?.close(); }
   }
 
@@ -88,8 +100,9 @@ export function attachRelay(server, path = '/ws') {
     }
     if (joinCode) {
       const room = rooms.get(joinCode);
-      if (!room) { send(ws, { t: '_err', e: 'not-found' }); ws.close(); return; }
+      if (!room) { send(ws, { t: '_err', e: retired.has(joinCode) ? 'expired' : 'not-found' }); ws.close(); return; }
       if (room.slots[1]) { send(ws, { t: '_err', e: 'full' }); ws.close(); return; }
+      clearTimeout(room.expiry);
       room.slots[1] = newSlot();
       attach(room, 1, ws);
       send(ws, { t: '_open', token: room.slots[1].token });
@@ -98,15 +111,23 @@ export function attachRelay(server, path = '/ws') {
       return;
     }
     let code;
-    do code = String(10000 + Math.floor(Math.random() * 90000)); while (rooms.has(code));
-    const room = { code, slots: [newSlot(), null] };
+    do code = String(10000 + Math.floor(Math.random() * 90000)); while (rooms.has(code) || retired.has(code));
+    const room = { code, slots: [newSlot(), null], expiry: null };
     rooms.set(code, room);
     attach(room, 0, ws);
-    send(ws, { t: '_code', code, token: room.slots[0].token });
+    // Unused codes expire: the host is told, so their screen stops showing a live code.
+    room.expiry = setTimeout(() => {
+      if (room.slots[1]) return;
+      send(room.slots[0].ws, { t: '_expired' });
+      drop(room);
+    }, codeTtl);
+    send(ws, { t: '_code', code, token: room.slots[0].token, ttl: codeTtl });
   }
 
   // Heartbeat both ways: ping/pong drops dead sockets, _hb lets clients notice a dead link.
   const sweep = setInterval(() => {
+    const old = Date.now() - RETIRED_MS;
+    for (const [code, at] of retired) if (at < old) retired.delete(code);
     for (const ws of wss.clients) {
       if (ws.alive === false) { ws.terminate(); continue; }
       ws.alive = false;

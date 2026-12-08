@@ -16,6 +16,12 @@ const OFFLINE = 'Could not reach the game server. Check your internet connection
 
 export const CODE_LENGTH = 5;
 
+/** Why connecting failed; 'expired' lets the lobby offer a fresh code. */
+export type LinkErrorKind = 'expired' | 'not-found' | 'full' | 'offline';
+export class LinkError extends Error {
+  constructor(message: string, readonly kind: LinkErrorKind) { super(message); }
+}
+
 /** 'ok', 'reconnecting' (this device lost the link) or 'away' (the opponent did). */
 export type LinkStatus = 'ok' | 'reconnecting' | 'away';
 
@@ -23,11 +29,19 @@ const relayUrl = (query: string) => `${location.protocol === 'https:' ? 'wss' : 
 
 /** Server control messages; game messages never start with an underscore. */
 type Control =
-  | { t: '_code'; code: string; token: string }
+  | { t: '_code'; code: string; token: string; ttl?: number }
+  | { t: '_expired' }
   | { t: '_open'; token?: string }
   | { t: '_resumed'; paired: boolean }
   | { t: '_err'; e: string }
   | { t: '_away' } | { t: '_back' } | { t: '_closed' } | { t: '_hb' };
+
+const codeExpired = (code: string, mine: boolean) => new LinkError(
+  mine
+    ? `Your code ${code} expired because nobody joined within 10 minutes. Get a new code and send that one instead.`
+    : `Code ${code} has expired. Ask your friend to create a new game and send you the new code.`,
+  'expired',
+);
 
 /**
  * One connection between two players.
@@ -53,10 +67,15 @@ export class Link {
   private status: LinkStatus = 'ok';
   /** Resolves the pending host() once an opponent joins, even if that happens after a resume. */
   private paired: (() => void) | null = null;
+  /** While still waiting to be paired: give up on the pending host()/join(). */
+  private failFirst: ((e: LinkError) => void) | null = null;
   private onVisible = () => { if (document.visibilityState === 'visible') this.checkAlive(true); };
 
-  /** Create a game. `onCode` runs once the code is live; resolves when an opponent connects. */
-  host(onCode: (code: string) => void): Promise<void> {
+  /**
+   * Create a game. `onCode` runs once the code is live, with when it expires (ms since epoch);
+   * resolves when an opponent connects, rejects with kind 'expired' if nobody joins in time.
+   */
+  host(onCode: (code: string, expiresAt: number) => void): Promise<void> {
     return this.first('host=1', onCode);
   }
 
@@ -77,7 +96,9 @@ export class Link {
   /** Leave: tells the opponent, then tears everything down. Safe to call more than once. */
   close() {
     if (this.closed) return;
-    this.send({ t: 'bye' });
+    if (this.open) this.send({ t: 'bye' });
+    // Not paired yet (a host still showing a code): tell the server too, so the code is cancelled at once.
+    else if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'bye' }));
     this.shutdown();
     const ws = this.ws;
     // Give the goodbye a moment to leave before the socket closes.
@@ -85,20 +106,22 @@ export class Link {
   }
 
   /** The first connection: resolves once both players are paired. */
-  private first(query: string, onCode?: (code: string) => void, code?: string): Promise<void> {
+  private first(query: string, onCode?: (code: string, expiresAt: number) => void, code?: string): Promise<void> {
     return new Promise((resolve, reject) => {
       let settled = false;
-      const timer = window.setTimeout(() => fail(OFFLINE), CONNECT_TIMEOUT);
-      const fail = (msg: string) => {
+      const timer = window.setTimeout(() => fail(new LinkError(OFFLINE, 'offline')), CONNECT_TIMEOUT);
+      const fail = this.failFirst = (e: LinkError) => {
         if (settled) return;
         settled = true;
+        this.failFirst = null;
         window.clearTimeout(timer);
         try { this.ws?.close(); } catch { /* already gone */ }
-        if (!this.closed) { this.shutdown(); reject(new Error(msg)); }
+        if (!this.closed) { this.shutdown(); reject(e); }
       };
       const paired = this.paired = () => {
         if (settled) return;
         settled = true;
+        this.failFirst = null;
         window.clearTimeout(timer);
         this.open = true;
         this.started();
@@ -106,14 +129,19 @@ export class Link {
       };
       this.socket(query, (m) => {
         switch (m.t) {
-          case '_code': window.clearTimeout(timer); this.code = m.code; this.token = m.token; onCode?.(m.code); return true;
+          case '_code': window.clearTimeout(timer); this.code = m.code; this.token = m.token; onCode?.(m.code, Date.now() + (m.ttl ?? 600_000)); return true;
           case '_open': if (m.token) { this.code = code ?? ''; this.token = m.token; } paired(); return true;
-          case '_err': fail(m.e === 'full' ? 'That game already has two players.' : `No game found with code ${code}. Check the code and try again.`); return true;
+          case '_expired': fail(codeExpired(this.code, true)); return true;
+          case '_err':
+            fail(m.e === 'full' ? new LinkError('That game already has two players.', 'full')
+              : m.e === 'expired' ? codeExpired(code ?? '', false)
+              : new LinkError(`No game found with code ${code}. Check the code and try again.`, 'not-found'));
+            return true;
         }
         return false;
       }, () => {
         // Paired, or a host already holding a code: resume the seat. Otherwise give up.
-        if (settled || (this.token && !code)) this.reconnect(); else fail(OFFLINE);
+        if (settled || (this.token && !code)) this.reconnect(); else fail(new LinkError(OFFLINE, 'offline'));
       });
     });
   }
@@ -168,7 +196,12 @@ export class Link {
           return true;
         }
         if (m.t === '_open') { this.paired?.(); return true; }
-        if (m.t === '_err') { this.lost('seat expired'); return true; }
+        if (m.t === '_err') {
+          // A host whose code expired while their phone was asleep: show the expiry, not "left".
+          if (this.failFirst) this.failFirst(codeExpired(this.code, true)); else this.lost('seat expired');
+          return true;
+        }
+        if (m.t === '_expired') { this.failFirst?.(codeExpired(this.code, true)); return true; }
         return false;
       }, () => { window.clearTimeout(hang); this.reconnect(); });
     }, delay);
@@ -207,6 +240,8 @@ export class Link {
 
   private lost(why = '') {
     if (this.closed) return;
+    // Still waiting to be paired: fail the pending host()/join() so the lobby shows the problem.
+    if (this.failFirst) { this.failFirst(new LinkError(OFFLINE, 'offline')); return; }
     console.warn('[link] lost:', why);
     this.shutdown();
     try { this.ws?.close(); } catch { /* already gone */ }

@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { framePoint, localPoint } from '../game/rotate';
 
 /**
  * Pull-to-shoot power bar. Press anywhere on it, pull (down when vertical, right when horizontal),
@@ -11,7 +12,7 @@ export function PowerBar({ vertical, power, charging, disabled, onCharge, onRele
   const track = useRef<HTMLDivElement>(null);
   const start = useRef<number | null>(null);
 
-  const pos = (e: RPointerEvent) => (vertical ? e.clientY : e.clientX);
+  const pos = (e: RPointerEvent) => { const p = framePoint(e.clientX, e.clientY); return vertical ? p.y : p.x; };
   const down = (e: RPointerEvent<HTMLDivElement>) => {
     if (disabled || !track.current) return;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -20,8 +21,8 @@ export function PowerBar({ vertical, power, charging, disabled, onCharge, onRele
   };
   const move = (e: RPointerEvent<HTMLDivElement>) => {
     if (start.current === null || !track.current) return;
-    const r = track.current.getBoundingClientRect();
-    const len = (vertical ? r.height : r.width) * 0.8;
+    const r = localPoint(track.current, e.clientX, e.clientY);
+    const len = (vertical ? r.h : r.w) * 0.8;
     onCharge(Math.max(0, Math.min(1, (pos(e) - start.current) / len)));
   };
   const up = () => {
@@ -54,7 +55,7 @@ export function PowerBar({ vertical, power, charging, disabled, onCharge, onRele
 export function AimWheel({ vertical, disabled, onTurn }: { vertical: boolean; disabled: boolean; onTurn: (rad: number) => void }) {
   const [offset, setOffset] = useState(0);
   const last = useRef<number | null>(null);
-  const pos = (e: RPointerEvent) => (vertical ? e.clientY : e.clientX);
+  const pos = (e: RPointerEvent) => { const p = framePoint(e.clientX, e.clientY); return vertical ? p.y : p.x; };
   const STEP = Math.PI / 1440; // 0.125°
 
   const down = (e: RPointerEvent<HTMLDivElement>) => {
@@ -95,8 +96,8 @@ export function SpinPad({ spin, size, disabled, onChange }: {
 }) {
   const dragging = useRef(false);
   const set = (e: RPointerEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    onChange(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1);
+    const p = localPoint(e.currentTarget, e.clientX, e.clientY);
+    onChange((p.x / p.w) * 2 - 1, (p.y / p.h) * 2 - 1);
   };
   return (
     <div className="spinwrap">

@@ -6,11 +6,12 @@ Head-to-head snooker: play a friend online with a 5-digit invite code, or play t
 - Play vs Bot: three levels. The bot plans by simulating candidate shots with the real physics, then adds aim and power error by level (src/game/bot.ts)
 - Practice (unranked): solo drills (Long potting, Colours clearance, The line-up, Free table) or a one-frame session against the AI. You can take back any shot and restart anytime, and nothing counts as a match (src/game/drills.ts)
 - New players pick a username and avatar on first visit (stored on the device; there are no accounts yet)
-- Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins- Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
+- Six cue skins, each with its own strike sound; synthesised sounds for strikes, pots, cushions, fouls, turns, big breaks and wins. Pick your cue before a bot match or an AI practice frame
+- Settings: profile (name and avatar), cue, default table, sound on/off and volume, aiming guide (full, short, off)
 - Animated intro: the break, every ball potted, then the logo bursts in
 - Pick avatars and one of eight table styles (Classic, Tournament, Crimson, Neon Night, Royal, Arctic, Carbon, Sunset)
-- Controls: drag the table to aim, fine-aim wheel, pull-and-release power bar, drag-to-set spin; hold Space to charge on desktop
-- Layout adapts to desktop, tablet, phone portrait (bottom dock) and phone landscape (side rails)
+- Controls: drag the table to aim (on touch the drag turns the aim from where it is, so it never jumps and stays put when your finger reaches the screen edge; a quick tap aims straight at the spot), fine-aim wheel, pull-and-release power bar, drag-to-set spin; hold Space to charge on desktop
+- Layout adapts to desktop, tablet and phones. On a touch device held upright, a match turns the whole screen to landscape by itself (no "rotate your phone" prompt), and phones get the large-board layout with the controls on side rails
 - Official logo: number 10, Comic Burst. All twelve concepts are at `/logos.html` (Logo Lab)
 
 ## Run
@@ -34,7 +35,8 @@ src/
     rules.ts       shot resolution: scoring, fouls, ball on, end of frame
     drills.ts      practice drills: layouts, solo scoring, summary stats
     render.ts      canvas drawing: table, balls, aim guide, cue
-    view.ts        fits the table to the canvas (always landscape; phones held upright get a rotate prompt)
+    view.ts        fits the table to the canvas (always landscape)
+    rotate.ts      maps touches back to the table when an upright phone shows the match turned sideways
     audio.ts       synthesised sound effects
     cues.ts        cue skins (gradient + strike pitch)
     settings.ts    saved player settings (localStorage), useSettings hook
@@ -60,6 +62,10 @@ Game data goes through the app's own WebSocket relay (`relay.mjs`, served at `/w
 dev server locally), so it works on any network. A dropped connection resumes automatically: the server holds the
 player's seat and any messages for 90 seconds, and the other player sees a "reconnecting" banner. Only a real quit,
 or 90 seconds without coming back, shows "left".
+
+Invite codes last 10 minutes. If nobody joins in time, the host sees the code expire, with a button for a new one,
+and anyone who enters the old code is told it has expired. Leaving the lobby cancels the code right away.
+For testing, `RACKED_CODE_TTL_MS` shortens the lifetime (leave it unset in production).
 
 ## Rules simplifications
 

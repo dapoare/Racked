@@ -793,16 +793,6 @@ kbd { font: 700 13px var(--ui); border: 2px solid var(--line); border-bottom-wid
   .intro-logo, .intro-tag { opacity: 1 !important; transform: none !important; filter: none !important; }
 }
 
-/* ---------- rotate prompt: the table is landscape ---------- */
-.rotate { display: none; }
-@media (orientation: portrait) and (pointer: coarse) {
-  .play:not(.upright-ok) .rotate { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; background: radial-gradient(80% 60% at 50% 40%, rgba(255, 54, 85, .12), transparent), rgba(7, 8, 13, .97); animation: fade .25s ease-out; }
-}
-.rotate h2 { margin: 6px 0 0; font-size: 24px; }
-.rotate p { margin: 0 0 8px; max-width: 300px; color: var(--mute); font-size: 14px; line-height: 1.5; }
-.rotate .btn { min-width: 220px; }
-.rotate-phone { color: var(--ink); animation: turn-phone 2.4s cubic-bezier(.6, 0, .3, 1) infinite; }
-@keyframes turn-phone { 0%, 20% { transform: rotate(0); } 55%, 80% { transform: rotate(-90deg); } 100% { transform: rotate(0); } }
 /* ---------- practice: unranked training ---------- */
 .practice-badge { display: inline-flex; align-items: center; gap: 6px; width: max-content; padding: 4px 10px; border-radius: 999px; font: 800 11px var(--ui); text-transform: uppercase; letter-spacing: .14em; color: #062012; background: var(--green); box-shadow: 0 0 0 2px rgba(62, 224, 143, .25), 0 4px 14px rgba(62, 224, 143, .25); white-space: nowrap; }
 .practice-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -949,3 +939,76 @@ kbd { font: 700 13px var(--ui); border: 2px solid var(--line); border-bottom-wid
   .drill-sum div { padding: 8px 6px; }
   .drill-sum strong { font-size: 24px; }
 }
+
+/* ---------- invite code expiry ---------- */
+.expiry { display: block; text-align: center; font-size: 13px; font-weight: 700; color: var(--mute); margin-top: -4px; }
+.expiry b { font-family: var(--num); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.expiry.soon b { color: var(--sun); }
+.code-show.expired span { position: relative; color: var(--mute); border-color: var(--line); opacity: .55; animation: none; }
+.code-show.expired span::after { content: ''; position: absolute; left: 12%; right: 12%; top: 50%; height: 3px; border-radius: 2px; background: var(--gold); transform: rotate(-12deg); }
+
+/* ---------- cue picker before a match ---------- */
+.cue-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.cue-row .cue-pick { padding: 14px 12px 10px; gap: 10px; }
+@media (max-width: 640px), (max-height: 560px) and (min-aspect-ratio: 4/5) {
+  /* phones: one swipeable row, snapping cue by cue, with big tap targets */
+  .cue-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -16px; padding: 4px 16px 8px; scroll-padding-inline: 16px; -webkit-overflow-scrolling: touch; }
+  .cue-row::-webkit-scrollbar { display: none; }
+  .cue-row .cue-pick { flex: 0 0 min(46%, 190px); min-height: 72px; scroll-snap-align: start; }
+}
+
+/* ---------- automatic landscape ----------
+   During a match on a phone held upright, the whole interface (menus and overlays included)
+   is turned a quarter turn clockwise, so the game is always played in landscape.
+   Pointer positions are mapped back in src/game/rotate.ts. */
+.app { height: 100%; }
+.app.rot { position: fixed; top: 0; left: 0; width: var(--app-h, 100vh); height: var(--app-w, 100vw); overflow: hidden;
+  transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); animation: fade .3s ease-out; }
+/* upright phone, turned: the notch (screen top) is now on the left, the home bar (screen bottom) on the right */
+.app.rot .play, .app.rot .play.land { padding: 0 env(safe-area-inset-bottom) 0 env(safe-area-inset-top); }
+.app.rot .hud { padding-top: 0; }
+
+/* ---------- phones in landscape: a bigger table ----------
+   A slim top bar carries the scores and the game status, the bottom bar is gone, controls live in the
+   two side rails, and hints float over the table's top cushion, so the table takes all the rest. */
+.play.land { grid-template-rows: auto minmax(0, 1fr); padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+.play.land .hud { padding-top: 0; }
+.play.land .pl { padding: 3px 12px; gap: 8px; }
+.play.land .who { gap: 8px; }
+.play.land .av-ring { padding: 2px; }
+.play.land .av-ring .avatar { width: 28px; height: 28px; }
+.play.land .name { font-size: 13px; }
+.play.land .turn { font-size: 11px; }
+.play.land .pl .you { display: none; }
+.play.land .sc { font-size: 26px; }
+.play.land .fr { flex-direction: column; justify-content: center; gap: 3px; padding: 3px 10px; font-size: 18px; }
+.fr-row { display: flex; align-items: center; gap: 12px; }
+.play.land .fr-row { gap: 8px; }
+.play.land .fr-row span { display: inline; font-size: 10px; }
+.land-st { display: flex; gap: 4px; }
+.play.land .land-st .pill { padding: 1px 7px; gap: 4px; border-width: 1px; font: 700 10px var(--ui); color: var(--mute); }
+.play.land .land-st .pill b { font-size: 11px; }
+.play.land .land-st .chip { width: 9px; height: 9px; margin-right: 3px; }
+.play.land .drill-fr .practice-badge { display: none; }
+.play.land .drill-title { font-size: 13px; }
+.play.land .drill-stats { gap: 10px; padding: 2px 12px; }
+.play.land .drill-stats strong { font-size: 20px; }
+.play.land .drill-stats span { font-size: 9px; }
+.play.land .arena { grid-template-columns: 84px minmax(0, 1fr) 84px; }
+.play.land .rail { padding: 6px 6px 8px; gap: 6px; justify-content: flex-start; }
+.play.land .rail-btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.play.land .rail-btns .ib { width: 36px; height: 36px; margin: 0; }
+.play.land .rail-btns .rules-ib { font-size: 18px; }
+.play.land .undo-ib:disabled { opacity: .4; }
+.play.land .rail.l .power.v { flex: 1; width: 66px; height: auto; min-height: 0; border-radius: 18px; }
+.play.land .power-label { font-size: 13px; }
+.play.land .rail.r { gap: 8px; }
+.play.land .rail.r .wheel.v { flex: 1; min-height: 0; }
+.play.land .wheel.v .wheel-grip { width: 62px; min-height: 0; flex: 1; }
+.play.land .wheel-btn { width: 62px; height: 34px; }
+.play.land .spin-label, .play.land .rail-cap { display: none; }
+.play.land .stage { --lane: 0px; }
+.play.land .stage canvas { top: 0; bottom: 0; height: 100%; }
+.play.land .lane { top: 3px; height: 26px; }
+.play.land .hint, .play.land .lane .toast { font-size: 12px; padding: 3px 12px; }
+.play.land .land-place { position: absolute; left: 50%; bottom: 10px; translate: -50% 0; z-index: 2; min-height: 40px; padding: 0 22px; font-size: 14px; }

@@ -7,6 +7,7 @@ import { CUES } from './game/cues';
 import type { DrillId } from './game/drills';
 import type { FrameResult, MatchConfig, Player } from './game/types';
 import type { Link, LinkStatus } from './net/link';
+import { setRotated } from './game/rotate';
 import Intro from './components/Intro';
 import Home from './components/Home';
 import Setup from './components/Setup';
@@ -27,6 +28,19 @@ type Screen = 'intro' | 'home' | 'setup' | 'practice' | 'online' | 'settings' | 
 type OverlayName = 'pause' | 'rules' | 'end' | 'drillEnd' | 'left' | null;
 
 const INTRO_SEEN = 'racked.introSeen';
+const TOUCH = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
+/** True while the device is held upright. */
+function usePortrait() {
+  const [portrait, setPortrait] = useState(() => window.matchMedia('(orientation: portrait)').matches);
+  useEffect(() => {
+    const m = window.matchMedia('(orientation: portrait)');
+    const on = () => setPortrait(m.matches);
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, []);
+  return portrait;
+}
 function introSeen() {
   try { return sessionStorage.getItem(INTRO_SEEN) === '1'; } catch { return false; }
 }
@@ -43,6 +57,7 @@ function takeInviteCode() {
 
 export default function App() {
   const [game] = useState(() => new Game());
+  if (import.meta.env.DEV) (window as unknown as { __game: Game }).__game = game;
   const [invite, setInvite] = useState(takeInviteCode);
   const [screen, setScreen] = useState<Screen>(() => (invite ? 'online' : introSeen() ? 'home' : 'intro'));
   const [overlay, setOverlay] = useState<OverlayName>(null);
@@ -59,6 +74,23 @@ export default function App() {
   const link = useRef<Link | null>(null);
   const settings = useSettings();
   const toastTimer = useRef(0);
+  const portrait = usePortrait();
+  // A match on a phone held upright: turn the whole interface sideways so the game is always landscape.
+  // (Android also goes full screen and locks to landscape when it can; then the phone is no longer
+  // upright and nothing needs turning.)
+  const rotate = screen === 'play' && TOUCH && portrait;
+  setRotated(rotate);
+
+  // The real visible size, for the rotated layout (100vh is unreliable on phones with browser bars).
+  useEffect(() => {
+    const size = () => {
+      document.documentElement.style.setProperty('--app-w', `${window.innerWidth}px`);
+      document.documentElement.style.setProperty('--app-h', `${window.innerHeight}px`);
+    };
+    size();
+    window.addEventListener('resize', size);
+    return () => window.removeEventListener('resize', size);
+  }, []);
 
   const showToast = useCallback((msg: string, tone?: ToastState['tone']) => {
     setToast((t) => ({ msg, tone, show: true, id: t.id + 1 }));
@@ -177,7 +209,7 @@ export default function App() {
   useEffect(() => { document.body.classList.toggle('has-nav', showNav); }, [showNav]);
 
   return (
-    <>
+    <div className={`app${rotate ? ' rot' : ''}`}>
       {screen === 'intro' && <Intro theme={settings.theme} onDone={introDone} />}
       {/* New players choose a username first; it's kept on this device. */}
       {!onboarded && screen !== 'intro' && screen !== 'play' && <Onboard onDone={() => setOnboarded(true)} />}
@@ -246,6 +278,6 @@ export default function App() {
         </Overlay>
       )}
       {screen !== 'play' && <Toast state={toast} />}
-    </>
+    </div>
   );
 }

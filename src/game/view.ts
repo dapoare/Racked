@@ -1,4 +1,5 @@
 import { H, RAIL, W } from './constants';
+import { localPoint } from './rotate';
 
 export interface View {
   m: DOMMatrix;
@@ -36,6 +37,6 @@ export const toScreen = (m: DOMMatrix, x: number, y: number) => ({ x: m.a * x + 
 
 /** Client (CSS pixel) coordinates to table millimetres. */
 export function toTable(cv: HTMLCanvasElement, v: View, clientX: number, clientY: number) {
-  const r = cv.getBoundingClientRect();
-  return new DOMPoint((clientX - r.left) * v.d, (clientY - r.top) * v.d).matrixTransform(v.inv);
+  const p = localPoint(cv, clientX, clientY);
+  return new DOMPoint(p.x * v.d, p.y * v.d).matrixTransform(v.inv);
 }

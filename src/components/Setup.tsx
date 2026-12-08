@@ -9,6 +9,7 @@ import { THEMES, type TableTheme } from '../game/themes';
 import type { MatchConfig, Player } from '../game/types';
 import { fitCanvas } from '../game/view';
 import Avatar from './Avatar';
+import CuePicker from './CuePicker';
 
 const STORE = 'racked.botSetup';
 const LENGTHS = [1, 3, 5, 7];
@@ -103,6 +104,8 @@ export default function Setup({ onBack, onStart }: { onBack: () => void; onStart
             ))}
           </div>
         </div>
+
+        <CuePicker />
 
         <div className="two">
           <div className="fld">

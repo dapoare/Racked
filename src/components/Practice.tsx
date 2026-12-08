@@ -9,6 +9,7 @@ import { themeById } from '../game/themes';
 import type { MatchConfig } from '../game/types';
 import { fitCanvas } from '../game/view';
 import Avatar from './Avatar';
+import CuePicker from './CuePicker';
 
 const STORE = 'racked.practice';
 const LEVEL_TAGS = ['Easy', 'Medium', 'Hard'];
@@ -138,6 +139,7 @@ export default function Practice({ onBack, onDrill, onAi }: Props) {
                 ))}
               </div>
             </div>
+            <CuePicker />
             <p className="fine practice-fine">One practice frame. You break, and you can take back your shots.</p>
           </>
         )}

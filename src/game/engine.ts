@@ -106,6 +106,11 @@ export class Game {
   private sink: Sink[] = [];
   private flashes: Flash[] = [];
   private drag: 'aim' | 'hand' | null = null;
+  /**
+   * Touch aiming is relative: dragging turns the cue from wherever it already points, so a finger
+   * that reaches the screen edge can lift and carry on. A quick tap still aims straight at a spot.
+   */
+  private touchAim: { last: number | null; x0: number; y0: number; t0: number; moved: boolean } | null = null;
   /** Frame over: ignore play until the next frame starts. */
   private over = false;
   private frameNo = 0;
@@ -513,14 +518,20 @@ export class Game {
     c.off = false;
     this.dirty = true;
   }
-  /** Press on the table: aim at the point (or move the cue ball when in hand). Returns true to capture the pointer. */
-  pointerDown(cx: number, cy: number) {
+  /** Angle from the cue ball to a table point, or null when the point is too close to the cue ball to steer by. */
+  private angleTo(x: number, y: number) {
+    const c = this.match!.balls[0];
+    return Math.hypot(x - c.x, y - c.y) > R * 2.5 ? Math.atan2(y - c.y, x - c.x) : null;
+  }
+  /** Press on the table: aim (or move the cue ball when in hand). Returns true to capture the pointer. */
+  pointerDown(cx: number, cy: number, isMouse = true) {
     const m = this.match, p = this.point(cx, cy);
     if (!m || !p || !this.mine() || this.sim || this.stroke || this.paused || this.charging) return false;
     sfx.unlock();
     if (m.inHand) { this.moveCue(p.x, p.y); this.drag = 'hand'; return true; }
-    this.aimAt(p.x, p.y);
     this.drag = 'aim';
+    if (isMouse) { this.touchAim = null; this.aimAt(p.x, p.y); }
+    else this.touchAim = { last: this.angleTo(p.x, p.y), x0: cx, y0: cy, t0: performance.now(), moved: false };
     return true;
   }
   pointerMove(cx: number, cy: number, isMouse: boolean) {
@@ -528,15 +539,32 @@ export class Game {
     if (!m || !this.mine() || this.sim || this.stroke || this.paused) return;
     const p = this.point(cx, cy);
     if (!p) return;
-    if (this.drag === 'aim') this.aimAt(p.x, p.y);
+    if (this.drag === 'aim' && this.touchAim) {
+      const t = this.touchAim;
+      if (!t.moved && Math.hypot(cx - t.x0, cy - t.y0) < 8) return; // still a tap
+      t.moved = true;
+      const a = this.angleTo(p.x, p.y);
+      if (a !== null && t.last !== null) {
+        this.aim.a += Math.atan2(Math.sin(a - t.last), Math.cos(a - t.last));
+        this.dirty = true;
+      }
+      t.last = a;
+    } else if (this.drag === 'aim') this.aimAt(p.x, p.y);
     else if (m.inHand && (this.drag === 'hand' || isMouse)) this.moveCue(p.x, p.y);
   }
   pointerUp() {
-    const d = this.drag;
+    const d = this.drag, t = this.touchAim;
     this.drag = null;
+    this.touchAim = null;
     if (d === 'hand') this.placeCueBall();
+    // A quick tap without dragging aims straight at the tapped spot.
+    else if (d === 'aim' && t && !t.moved && performance.now() - t.t0 < 350 && this.canShoot()) {
+      const p = this.point(t.x0, t.y0);
+      if (p) this.aimAt(p.x, p.y);
+    }
   }
-  pointerCancel() { this.drag = null; }
+  /** The finger left the screen (edge swipe, system gesture): the aim stays exactly where it was. */
+  pointerCancel() { this.drag = null; this.touchAim = null; }
 
   /* ---------- loop ---------- */
   private tick = (now: number) => {

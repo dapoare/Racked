@@ -3,16 +3,18 @@ import { sfx } from '../game/audio';
 import { displayName, getSettings, useSettings } from '../game/settings';
 import { themeById } from '../game/themes';
 import type { MatchConfig, Player } from '../game/types';
-import { CODE_LENGTH, Link } from '../net/link';
+import { CODE_LENGTH, Link, LinkError } from '../net/link';
 import { PROTOCOL, type NetMsg, type Profile } from '../net/protocol';
 import Avatar from './Avatar';
 
 type Phase =
   | { k: 'choose' }
-  | { k: 'host'; code: string | null }
+  | { k: 'host'; code: string | null; expiresAt: number }
+  /** The host's code ran out before anyone joined. */
+  | { k: 'expired'; code: string; msg: string }
   | { k: 'join'; busy: boolean }
   | { k: 'ready'; me: Profile; them: Profile }
-  | { k: 'error'; msg: string; retry: 'host' | 'join' };
+  | { k: 'error'; msg: string; retry: 'host' | 'join'; expired?: boolean };
 
 interface Props {
   initialCode?: string;
@@ -31,6 +33,21 @@ const profile = (): Profile => {
 const Back = () => (
   <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
+
+/** "9:41" until the code expires. */
+function Countdown({ until, onDone }: { until: number; onDone: () => void }) {
+  const [now, setNow] = useState(Date.now);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const left = Math.max(0, Math.ceil((until - now) / 1000));
+  // The server announces the expiry; this is the fallback if that message never arrives.
+  useEffect(() => { if (until - now < -4000) done.current(); }, [now, until]);
+  return <span className={`expiry${left <= 60 ? ' soon' : ''}`}>Code expires in <b>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b></span>;
+}
 
 function Dots() {
   return <span className="dots" aria-hidden="true"><i /><i /><i /></span>;
@@ -94,10 +111,15 @@ export default function Lobby({ initialCode, onBack, onStart }: Props) {
     sfx.unlock();
     const l = new Link();
     link.current = l;
-    setPhase({ k: 'host', code: null });
-    l.host((c) => setPhase({ k: 'host', code: c }))
+    setPhase({ k: 'host', code: null, expiresAt: 0 });
+    let shown = '';
+    l.host((c, expiresAt) => { shown = c; setPhase({ k: 'host', code: c, expiresAt }); })
       .then(() => greet(l, 0))
-      .catch((e: Error) => { if (link.current === l) setPhase({ k: 'error', msg: e.message, retry: 'host' }); });
+      .catch((e: Error) => {
+        if (link.current !== l) return;
+        if (e instanceof LinkError && e.kind === 'expired') { link.current = null; setPhase({ k: 'expired', code: shown, msg: e.message }); }
+        else setPhase({ k: 'error', msg: e.message, retry: 'host' });
+      });
   };
 
   const join = (c = code) => {
@@ -109,7 +131,23 @@ export default function Lobby({ initialCode, onBack, onStart }: Props) {
     setPhase({ k: 'join', busy: true });
     l.join(c)
       .then(() => greet(l, 1))
-      .catch((e: Error) => { if (link.current === l) setPhase({ k: 'error', msg: e.message, retry: 'join' }); });
+      .catch((e: Error) => { if (link.current === l) setPhase({ k: 'error', msg: e.message, retry: 'join', expired: e instanceof LinkError && e.kind === 'expired' }); });
+  };
+
+  // Leaving the page while showing a code cancels it straight away, so nobody can join an empty game.
+  useEffect(() => {
+    const bye = (e: PageTransitionEvent) => { if (!e.persisted && !handed.current) link.current?.close(); };
+    window.addEventListener('pagehide', bye);
+    return () => window.removeEventListener('pagehide', bye);
+  }, []);
+
+  /** Local fallback when the expiry message never arrived (a dead connection). */
+  const expireLocally = () => {
+    if (phase.k !== 'host' || !phase.code) return;
+    const c = phase.code;
+    reset();
+    link.current = null;
+    setPhase({ k: 'expired', code: c, msg: `Your code ${c} expired because nobody joined within 10 minutes. Get a new code and send that one instead.` });
   };
 
   // Opened from an invite link: connect straight away.
@@ -179,6 +217,7 @@ export default function Lobby({ initialCode, onBack, onStart }: Props) {
               <button className="btn slim" disabled={!phase.code} onClick={() => phase.code && copy('link', inviteUrl(phase.code))}>{copied === 'link' ? 'Copied!' : 'Copy invite link'}</button>
             </div>
             <div className="waiting"><span className="pulse" />{phase.code ? <>Waiting for your friend to join<Dots /></> : <>Creating your game<Dots /></>}</div>
+            {phase.code && <Countdown until={phase.expiresAt} onDone={expireLocally} />}
             <div className="fld">
               <span className="lb">Match length, best of</span>
               <div className="seg" role="group" aria-label="Match length">
@@ -186,6 +225,23 @@ export default function Lobby({ initialCode, onBack, onStart }: Props) {
               </div>
             </div>
             <p className="set-note">Table: {table}. Change it in Settings.</p>
+          </div>
+        )}
+
+        {phase.k === 'expired' && (
+          <div className="lobby-body">
+            <p className="lobby-lead">This code has expired</p>
+            <div className="code-show expired" aria-label={`Code ${phase.code.split('').join(' ')}, expired`}>
+              {phase.code.split('').map((d, i) => <span key={i}>{d}</span>)}
+            </div>
+            <div className="err" role="alert">
+              <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2.4" /><path d="M12 7v5l3 2" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+              <p>{phase.msg}</p>
+            </div>
+            <div className="lobby-acts">
+              <button className="btn" onClick={back}>Back</button>
+              <button className="btn pri" onClick={host}>Get a new code</button>
+            </div>
           </div>
         )}
 
@@ -231,7 +287,9 @@ export default function Lobby({ initialCode, onBack, onStart }: Props) {
             </div>
             <div className="lobby-acts">
               <button className="btn" onClick={back}>Back</button>
-              <button className="btn pri" onClick={() => (phase.retry === 'host' ? host() : setPhase({ k: 'join', busy: false }))}>Try again</button>
+              <button className="btn pri" onClick={() => { if (phase.retry === 'host') host(); else { if (phase.expired) setCode(''); setPhase({ k: 'join', busy: false }); } }}>
+                {phase.expired ? 'Enter a new code' : 'Try again'}
+              </button>
             </div>
           </div>
         )}
