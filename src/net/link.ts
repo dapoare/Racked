@@ -12,6 +12,8 @@ const PING_EVERY = 4000;
 const DEAD_AFTER = 25000;
 /** Keep trying to resume for this long; the server holds the seat for 90 s. */
 const RESUME_FOR = 85000;
+/** A joiner told "no game found" asks again after these delays before giving up (ms). */
+const NOT_FOUND_RETRIES = [1500, 3000];
 const OFFLINE = 'Could not reach the game server. Check your internet connection and try again.';
 
 export const CODE_LENGTH = 5;
@@ -57,6 +59,8 @@ export class Link {
   private ws: WebSocket | null = null;
   private code = '';
   private token = '';
+  /** A host still waiting for an opponent: when their code expires (0 once paired, or for a joiner). */
+  private hostExpires = 0;
   private open = false;
   private closed = false;
   private pinger = 0;
@@ -127,22 +131,41 @@ export class Link {
         this.started();
         resolve();
       };
-      this.socket(query, (m) => {
-        switch (m.t) {
-          case '_code': window.clearTimeout(timer); this.code = m.code; this.token = m.token; onCode?.(m.code, Date.now() + (m.ttl ?? 600_000)); return true;
-          case '_open': if (m.token) { this.code = code ?? ''; this.token = m.token; } paired(); return true;
-          case '_expired': fail(codeExpired(this.code, true)); return true;
-          case '_err':
-            fail(m.e === 'full' ? new LinkError('That game already has two players.', 'full')
-              : m.e === 'expired' ? codeExpired(code ?? '', false)
-              : new LinkError(`No game found with code ${code}. Check the code and try again.`, 'not-found'));
-            return true;
-        }
-        return false;
-      }, () => {
-        // Paired, or a host already holding a code: resume the seat. Otherwise give up.
-        if (settled || (this.token && !code)) this.reconnect(); else fail(new LinkError(OFFLINE, 'offline'));
-      });
+      // A joiner told "not found" asks again a couple of times: the host may be reconnecting
+      // (phone woke up, or the server just restarted for an update) and about to bring the code back.
+      let lookups = 0, retrying = false;
+      const go = () => {
+        retrying = false;
+        this.socket(query, (m) => {
+          switch (m.t) {
+            case '_code':
+              window.clearTimeout(timer);
+              this.code = m.code; this.token = m.token;
+              this.hostExpires = Date.now() + (m.ttl ?? 600_000);
+              this.started(); // watch the connection while waiting, too: a dead socket is noticed and resumed
+              onCode?.(m.code, this.hostExpires);
+              return true;
+            case '_open': if (m.token) { this.code = code ?? ''; this.token = m.token; } paired(); return true;
+            case '_expired': fail(codeExpired(this.code, true)); return true;
+            case '_err':
+              if (m.e === 'not-found' && code && lookups < NOT_FOUND_RETRIES.length) {
+                retrying = true;
+                window.setTimeout(() => { if (!settled && !this.closed) go(); }, NOT_FOUND_RETRIES[lookups++]);
+                return true;
+              }
+              fail(m.e === 'full' ? new LinkError('That game already has two players.', 'full')
+                : m.e === 'expired' ? codeExpired(code ?? '', false)
+                : new LinkError(`No game found with code ${code}. Check the code and try again.`, 'not-found'));
+              return true;
+          }
+          return false;
+        }, () => {
+          if (retrying) return; // the server closes after "not found"; we're about to ask again
+          // Paired, or a host already holding a code: resume the seat. Otherwise give up.
+          if (settled || (this.token && !code)) this.reconnect(); else fail(new LinkError(OFFLINE, 'offline'));
+        });
+      };
+      go();
     });
   }
 
@@ -186,7 +209,9 @@ export class Link {
       if (this.closed) return;
       // a resume attempt that hangs (flaky network) is abandoned and retried
       const hang = window.setTimeout(() => { const ws = this.ws; if (ws) { ws.onclose = null; ws.close(); } this.reconnect(); }, 8000);
-      this.socket(`resume=${encodeURIComponent(this.code)}&token=${encodeURIComponent(this.token)}`, (m) => {
+      // A host still waiting says so, with the time left: if the server restarted it recreates the code.
+      const waiting = !this.open && this.hostExpires ? `&host=1&left=${Math.max(0, this.hostExpires - Date.now())}` : '';
+      this.socket(`resume=${encodeURIComponent(this.code)}&token=${encodeURIComponent(this.token)}${waiting}`, (m) => {
         window.clearTimeout(hang);
         if (m.t === '_resumed') {
           this.resumeSince = 0;

@@ -20,6 +20,9 @@ const RETIRED_MS = 60 * 60_000;
  *  connect /ws?join=<code>            -> joiner {t:'_open', token}, host {t:'_open'}; or {t:'_err', e:'not-found'|'expired'|'full'}
  *  nobody joins within CODE_TTL       -> host {t:'_expired'}, and the code is retired
  *  connect /ws?resume=<code>&token=…  -> {t:'_resumed', paired}, other side {t:'_back'}; or {t:'_err', e:'expired'}
+ *    A host still waiting for an opponent adds &host=1&left=<ms until expiry>: if the server restarted
+ *    (a deploy) and lost the code, it is recreated with the same code and token, so a code already
+ *    sent to a friend keeps working.
  *  a player's socket drops            -> other side {t:'_away'}; after GRACE_MS without a resume, {t:'_closed'}
  *  {t:'_hb'} every 10 s so clients can tell a dead socket from a quiet one
  *  anything else is forwarded verbatim to the other player (queued while they are away)
@@ -88,6 +91,7 @@ export function attachRelay(server, path = '/ws') {
     ws.on('error', () => {});
     const resume = q.get('resume'), joinCode = q.get('join');
     if (resume) {
+      if (!rooms.has(resume) && q.get('host') === '1') restoreHostRoom(resume, q.get('token'), Number(q.get('left')));
       const room = rooms.get(resume);
       const i = room ? room.slots.findIndex((s) => s && s.token === q.get('token')) : -1;
       if (i < 0) { send(ws, { t: '_err', e: 'expired' }); ws.close(); return; }
@@ -112,16 +116,28 @@ export function attachRelay(server, path = '/ws') {
     }
     let code;
     do code = String(10000 + Math.floor(Math.random() * 90000)); while (rooms.has(code) || retired.has(code));
-    const room = { code, slots: [newSlot(), null], expiry: null };
-    rooms.set(code, room);
+    const room = openRoom(code, newSlot(), codeTtl);
     attach(room, 0, ws);
+    send(ws, { t: '_code', code, token: room.slots[0].token, ttl: codeTtl });
+  }
+
+  function openRoom(code, hostSlot, ttl) {
+    const room = { code, slots: [hostSlot, null], expiry: null };
+    rooms.set(code, room);
     // Unused codes expire: the host is told, so their screen stops showing a live code.
     room.expiry = setTimeout(() => {
       if (room.slots[1]) return;
       send(room.slots[0].ws, { t: '_expired' });
       drop(room);
-    }, codeTtl);
-    send(ws, { t: '_code', code, token: room.slots[0].token, ttl: codeTtl });
+    }, ttl);
+    return room;
+  }
+
+  /** After a restart: give a waiting host back their code (see the protocol note above). */
+  function restoreHostRoom(code, token, left) {
+    if (!/^\d{5}$/.test(code) || !/^[0-9a-f]{24}$/.test(token || '') || retired.has(code)) return;
+    if (!(left > 0)) { retired.set(code, Date.now()); return; } // it would have expired by now
+    openRoom(code, { ...newSlot(), token }, Math.min(left, codeTtl));
   }
 
   // Heartbeat both ways: ping/pong drops dead sockets, _hb lets clients notice a dead link.
