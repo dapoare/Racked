@@ -111,7 +111,7 @@ python -m venv .venv
 .venv\Scripts\python manage.py test players     the test suite
 ```
 
-On Railway it is a second service with its root directory set to `backend` (`backend/railway.json` runs migrations,
-static files and `ensure_admin` before each deploy, then gunicorn), plus a PostgreSQL database. Settings are in
+On Railway it is a second service with its root directory set to `backend` (`backend/start.sh` runs migrations,
+static files and `ensure_admin`, then gunicorn; the service variable `RAILPACK_START_CMD=sh start.sh` points Railway at it), plus a PostgreSQL database. Settings are in
 `backend/.env.example`. The game service needs `BACKEND_URL` (the backend's private address, e.g.
 `http://racked-api.railway.internal:8080`) and the same `RACKED_RELAY_SECRET` as the backend.
