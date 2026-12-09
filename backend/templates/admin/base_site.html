@@ -1,0 +1,25 @@
+{% extends "admin/base.html" %}
+{% load static %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title }}{% endblock %}
+
+{# One dark theme that matches the game, so no light/dark switch. #}
+{% block dark-mode-vars %}{% endblock %}
+
+{% block extrastyle %}{{ block.super }}
+<link rel="icon" type="image/svg+xml" href="{% static 'racked/logo.svg' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700;800&family=Oxanium:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="{% static 'racked/admin.css' %}">
+<meta name="theme-color" content="#07080d">
+{% endblock %}
+
+{% block branding %}
+<a class="rk-brand" href="{% url 'admin:index' %}">
+  <img src="{% static 'racked/logo.svg' %}" alt="" width="34" height="34">
+  <span class="rk-brand-txt"><b>RACKED</b><small>Admin</small></span>
+</a>
+{% endblock %}
+
+{% block nav-global %}{% endblock %}

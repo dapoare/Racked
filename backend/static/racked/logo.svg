@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- RACKED official mark (logo 10, Comic Burst): yellow R on a red burst -->
+  <rect width="64" height="64" rx="14" fill="#0b0c12"/>
+  <path d="M32 3 L38 17 L52 9 L49 24 L62 27 L51 36 L60 48 L45 47 L44 61 L32 52 L20 61 L19 47 L4 48 L13 36 L2 27 L15 24 L12 9 L26 17 Z" fill="#e63946" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>
+  <text x="33" y="44" text-anchor="middle" transform="rotate(-6 32 32)" font-family="Bangers, Impact, 'Arial Black', sans-serif" font-size="30" font-weight="900" fill="#ffd23f" stroke="#111" stroke-width="2.5" paint-order="stroke fill">R</text>
+</svg>

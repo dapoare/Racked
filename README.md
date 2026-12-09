@@ -2,7 +2,7 @@
 
 Head-to-head snooker: play a friend online with a 5-digit invite code, or play the bot (Rookie, Hustler or Shark). React + TypeScript + Vite; the table is drawn on a canvas.
 
-- Play online: one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Runs through the app's own server; while you wait you see the opponent's cue move and "{name} is thinking…"
+- Play online (needs a free account: sign up or log in with email and password first): one player creates a game and gets a 5-digit code (or an invite link), the other enters it. Runs through the app's own server; while you wait you see the opponent's cue move and "{name} is thinking…"
 - Play vs Bot: three levels. The bot plans by simulating candidate shots with the real physics, then adds aim and power error by level (src/game/bot.ts)
 - Practice (unranked): solo drills (Long potting, Colours clearance, The line-up, Free table) or a one-frame session against the AI. You can take back any shot and restart anytime, and nothing counts as a match (src/game/drills.ts)
 - New players pick a username and avatar on first visit (stored on the device; there are no accounts yet)
@@ -70,3 +70,48 @@ For testing, `RACKED_CODE_TTL_MS` shortens the lifetime (leave it unset in produ
 ## Rules simplifications
 
 No free ball, no "foul and a miss", and the nominated colour is whichever colour the cue ball hits first.
+
+## Install on a phone
+
+RACKED is a Progressive Web App: `public/manifest.webmanifest` (name, icons, full screen) and `public/sw.js`
+(offline cache: the game shell, build files and fonts; `/api` is never cached). On phones the home screen shows an
+"Add RACKED to your home screen" card: an Install button where the browser supports it (Chrome, Edge, Samsung
+Internet), otherwise step-by-step instructions (Share > Add to Home Screen on iPhone). "Not now" hides it for 3 days.
+Installed, it opens full screen and the bot and practice modes work offline.
+
+## Backend (accounts, stats, leaderboard)
+
+`backend/` is a Django 5.2 + Django REST Framework API with PostgreSQL in production (SQLite locally).
+The game server passes every `/api/*` and `/admin/*` request through to it (`BACKEND_URL`), so the game, API and admin share one domain.
+
+- Accounts: email + password (the game's Profile > Account, or "Log in" on the first screen), or Google sign-in (on when `GOOGLE_CLIENT_ID` is set). JWT access/refresh tokens; refresh tokens rotate and can be revoked
+- Player profile: name (unique, any case), avatar, cue, table; change password; delete account
+- Stats: online record and rating (Elo, faster for the first 10 matches), frames, best break, record against the bot
+- Leaderboard, public player pages, match history
+- Admin panel at `/admin` on the game's own domain (styled like the game, with a stats dashboard)
+
+| Endpoint | |
+|---|---|
+| `POST /api/auth/register` `login` `google` `refresh` `logout` | sign in and out; replies with `access`, `refresh` and `user` |
+| `GET /api/auth/name-available?name=` | is a player name free |
+| `GET` / `PATCH` / `DELETE /api/me`, `POST /api/me/password`, `GET /api/me/matches` | the signed-in player |
+| `GET /api/leaderboard`, `/api/players/<id>`, `/api/players/<id>/matches` | public |
+| `POST /api/matches/bot` | the game reports a finished bot match (unranked) |
+| `POST /api/matches/ticket` | a signed ticket the game hands the relay when it starts an online game |
+| `POST /api/matches/online` | the relay reports an online result with both tickets (needs `X-Relay-Secret`) |
+
+Run it locally (Python 3.12):
+
+```
+cd backend
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt   (macOS/Linux: .venv/bin/pip)
+.venv\Scripts\python manage.py migrate
+.venv\Scripts\python manage.py runserver        API on :8000; `npm run dev` proxies /api to it
+.venv\Scripts\python manage.py test players     the test suite
+```
+
+On Railway it is a second service with its root directory set to `backend` (`backend/railway.json` runs migrations,
+static files and `ensure_admin` before each deploy, then gunicorn), plus a PostgreSQL database. Settings are in
+`backend/.env.example`. The game service needs `BACKEND_URL` (the backend's private address, e.g.
+`http://racked-api.railway.internal:8080`) and the same `RACKED_RELAY_SECRET` as the backend.

@@ -10,6 +10,7 @@ import { fitCanvas } from '../game/view';
 import Avatar from './Avatar';
 import Credit from './Credit';
 import ForceField from '../fx/ForceField';
+import { useAccount } from '../net/account';
 
 const balls = posed();
 
@@ -164,6 +165,7 @@ interface Props {
 
 export default function Home({ onOnline, onBot, onPractice, onRules, onSettings }: Props) {
   const s = useSettings();
+  const me = useAccount();
   return (
     <section className="home">
       <div className="home-bg"><HeroTable theme={s.theme} cue={s.cue} /></div>
@@ -180,7 +182,7 @@ export default function Home({ onOnline, onBot, onPractice, onRules, onSettings 
           <span className="me-chip-av"><Avatar id={s.avatar} size={36} /></span>
           <span className="me-chip-txt">
             <b>{displayName(s)}</b>
-            <small>Profile</small>
+            <small>{me ? `Rating ${me.rating}` : 'Profile'}</small>
           </span>
           <svg className="me-chip-go" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
         </button>

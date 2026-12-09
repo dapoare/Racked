@@ -10,7 +10,8 @@ export default defineConfig({
     // Same online-play relay as production, so `npm run dev` can host and join games.
     { name: 'racked-relay', configureServer(s) { if (s.httpServer) attachRelay(s.httpServer); } },
   ],
-  server: { port: 5173, open: true },
+  // /api and /admin go to the Django backend (cd backend && .venv/Scripts/python manage.py runserver)
+  server: { port: 5173, open: true, proxy: Object.fromEntries(['/api', '/admin'].map((p) => [p, { target: process.env.BACKEND_URL || 'http://127.0.0.1:8000', changeOrigin: true, xfwd: true }])) },
   build: {
     rollupOptions: {
       input: {

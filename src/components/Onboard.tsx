@@ -17,8 +17,8 @@ export function nameProblem(v: string) {
   return null;
 }
 
-/** First visit: pick a username and avatar. Saved on this device (there are no accounts yet). */
-export default function Onboard({ onDone }: { onDone: () => void }) {
+/** First visit: pick a username and avatar (saved on this device), or log in to an existing account. */
+export default function Onboard({ onDone, onLogin }: { onDone: () => void; onLogin: () => void }) {
   const [name, setName] = useState(getSettings().name);
   const [avatar, setAvatar] = useState(getSettings().avatar);
   const [touched, setTouched] = useState(false);
@@ -67,6 +67,7 @@ export default function Onboard({ onDone }: { onDone: () => void }) {
         </div>
 
         <button type="submit" className="btn pri big full" disabled={!!problem && touched}>Let's play</button>
+        <p className="acct-switch">Already have an account? <button type="button" className="linkish" onClick={onLogin}>Log in</button></p>
         <p className="onboard-credit"><Credit /></p>
       </form>
     </section>

@@ -1,0 +1,85 @@
+{% extends "admin/index.html" %}
+{% load i18n %}
+
+{% block content_title %}<h1 class="rk-title">Dashboard <span>Hi {{ user.name|default:user.get_username }}, here's what's happening on the tables.</span></h1>{% endblock %}
+
+{% block content %}
+<div id="content-main" class="rk-dash">
+  <section class="rk-stats" aria-label="Totals">
+    {% for s in stats %}
+      <div class="rk-stat rk-{{ s.tone }}">
+        <span class="rk-stat-label">{{ s.label }}</span>
+        <b class="rk-stat-value">{{ s.value }}</b>
+        <span class="rk-stat-note">{{ s.note }}</span>
+      </div>
+    {% endfor %}
+  </section>
+
+  <div class="rk-grid">
+    <section class="rk-card">
+      <header><h2>Leaderboard</h2><a href="{% url 'admin:players_user_changelist' %}">All players</a></header>
+      {% if top_players %}
+        <table class="rk-table">
+          <thead><tr><th>#</th><th>Player</th><th class="num">Rating</th><th class="num">Won / played</th><th class="num">Best break</th></tr></thead>
+          <tbody>
+          {% for p in top_players %}
+            <tr>
+              <td class="rk-rank">{{ forloop.counter }}</td>
+              <td><a href="{% url 'admin:players_user_change' p.pk %}">{{ p.name }}</a></td>
+              <td class="num"><b>{{ p.rating }}</b></td>
+              <td class="num">{{ p.online_won }} / {{ p.online_played }}</td>
+              <td class="num">{{ p.best_break }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p class="rk-empty">No ranked matches yet. Players appear here after their first online match.</p>
+      {% endif %}
+    </section>
+
+    <section class="rk-card">
+      <header><h2>Recent matches</h2><a href="{% url 'admin:players_match_changelist' %}">All matches</a></header>
+      {% if recent_matches %}
+        <ul class="rk-list">
+        {% for m in recent_matches %}
+          <li>
+            <a href="{% url 'admin:players_match_change' m.pk %}">
+              <span class="rk-pill rk-{{ m.mode }}">{% if m.mode == 'online' %}Online{% else %}Bot · {{ m.bot_level }}{% endif %}</span>
+              <span class="rk-vs">
+                <span{% if m.winner == 0 %} class="win"{% endif %}>{{ m.player1.name|default:"Deleted player" }}</span>
+                <b>{{ m.frames1 }}–{{ m.frames2 }}</b>
+                <span{% if m.winner == 1 %} class="win"{% endif %}>{% if m.mode == 'online' %}{{ m.player2.name|default:"Deleted player" }}{% else %}Bot{% endif %}</span>
+              </span>
+              <time>{{ m.played_at|timesince }} ago</time>
+            </a>
+          </li>
+        {% endfor %}
+        </ul>
+      {% else %}
+        <p class="rk-empty">No matches recorded yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="rk-card">
+      <header><h2>Newest players</h2><a href="{% url 'admin:players_user_add' %}">Add player</a></header>
+      {% if newest_players %}
+        <ul class="rk-list">
+        {% for p in newest_players %}
+          <li><a href="{% url 'admin:players_user_change' p.pk %}"><span class="rk-name">{{ p.name }}</span><span class="rk-muted">{{ p.email }}</span><time>{{ p.date_joined|timesince }} ago</time></a></li>
+        {% endfor %}
+        </ul>
+      {% else %}
+        <p class="rk-empty">Nobody has signed up yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="rk-card rk-manage">
+      <header><h2>Manage</h2></header>
+      {% include "admin/app_list.html" with app_list=app_list show_changelinks=True %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

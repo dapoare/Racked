@@ -21,10 +21,14 @@ import Rules from './components/Rules';
 import Overlay from './components/Overlay';
 import MobileNav from './components/MobileNav';
 import Toast, { type ToastState } from './components/Toast';
+import InstallPrompt from './components/InstallPrompt';
 import Practice from './components/Practice';
 import DrillEnd from './components/DrillEnd';
+import Account, { type AccountMode } from './components/Account';
+import { onSyncError, refreshAccount, useAccount } from './net/account';
+import OnlineGate from './components/OnlineGate';
 
-type Screen = 'intro' | 'home' | 'setup' | 'practice' | 'online' | 'settings' | 'play';
+type Screen = 'intro' | 'home' | 'setup' | 'practice' | 'online' | 'settings' | 'account' | 'play';
 type OverlayName = 'pause' | 'rules' | 'end' | 'drillEnd' | 'left' | null;
 
 const INTRO_SEEN = 'racked.introSeen';
@@ -46,7 +50,13 @@ function introSeen() {
 }
 
 /** An invite link looks like /?join=12345. Read it once and tidy the address bar. */
+let inviteTaken: { code?: string } | null = null; // React may run the reader twice in development
 function takeInviteCode() {
+  if (inviteTaken) return inviteTaken.code;
+  inviteTaken = { code: readInviteCode() };
+  return inviteTaken.code;
+}
+function readInviteCode() {
   const params = new URLSearchParams(window.location.search), code = params.get('join');
   if (!code) return undefined;
   params.delete('join');
@@ -71,6 +81,10 @@ export default function App() {
   const [drillResult, setDrillResult] = useState<DrillResult | null>(null);
   const [netStatus, setNetStatus] = useState<LinkStatus>('ok');
   const [onboarded, setOnboarded] = useState(() => !nameProblem(getSettings().name));
+  const account = useAccount();
+  const [accountMode, setAccountMode] = useState<AccountMode>('signup');
+  const accountReturn = useRef<Screen>('settings');
+  const openAccount = (mode: AccountMode, from: Screen) => { accountReturn.current = from; setAccountMode(mode); setScreen('account'); };
   const link = useRef<Link | null>(null);
   const settings = useSettings();
   const toastTimer = useRef(0);
@@ -205,14 +219,34 @@ export default function App() {
   }, []);
 
   // Phones get a bottom tab bar on the menu screens (CSS hides it on wider screens).
-  const showNav = onboarded && (screen === 'home' || screen === 'online' || screen === 'settings' || screen === 'setup' || screen === 'practice');
+  const showNav = onboarded && (screen === 'home' || screen === 'online' || screen === 'settings' || screen === 'account' || screen === 'setup' || screen === 'practice');
+
+  // Each screen opens at its top.
+  useEffect(() => { window.scrollTo(0, 0); document.scrollingElement?.scrollTo(0, 0); }, [screen]);
+
+  // Signed in on this device? Fetch the latest profile and stats; report profile changes that couldn't be saved.
+  useEffect(() => { void refreshAccount(); return onSyncError((msg) => showToast(msg)); }, [showToast]);
   useEffect(() => { document.body.classList.toggle('has-nav', showNav); }, [showNav]);
 
   return (
     <div className={`app${rotate ? ' rot' : ''}`}>
       {screen === 'intro' && <Intro theme={settings.theme} onDone={introDone} />}
       {/* New players choose a username first; it's kept on this device. */}
-      {!onboarded && screen !== 'intro' && screen !== 'play' && <Onboard onDone={() => setOnboarded(true)} />}
+      {!onboarded && screen !== 'intro' && screen !== 'play' && screen !== 'account' && (
+        <Onboard onDone={() => setOnboarded(true)} onLogin={() => openAccount('login', 'home')} />
+      )}
+      {screen === 'account' && (
+        <Account
+          mode={accountMode}
+          onMode={setAccountMode}
+          onBack={() => setScreen(accountReturn.current)}
+          onDone={(msg) => {
+            if (!nameProblem(getSettings().name)) setOnboarded(true);
+            setScreen(accountReturn.current);
+            showToast(msg, 'good');
+          }}
+        />
+      )}
       {onboarded && screen === 'home' && (
         <Home onOnline={() => setScreen('online')} onBot={() => setScreen('setup')} onPractice={() => setScreen('practice')} onRules={() => openRules(null)} onSettings={() => setScreen('settings')} />
       )}
@@ -220,14 +254,17 @@ export default function App() {
       {onboarded && screen === 'practice' && (
         <Practice onBack={() => setScreen('home')} onDrill={startDrill} onAi={(cfg, level) => start(cfg, level, true)} />
       )}
-      {onboarded && screen === 'online' && (
+      {onboarded && screen === 'online' && !account && (
+        <OnlineGate invite={invite} onAccount={(m) => openAccount(m, 'online')} onBack={() => { setInvite(undefined); setScreen('home'); }} />
+      )}
+      {onboarded && screen === 'online' && account && (
         <Lobby
           initialCode={invite}
           onBack={() => { setInvite(undefined); setScreen('home'); }}
           onStart={(l, me, cfg) => { setInvite(undefined); startOnline(l, me, cfg); }}
         />
       )}
-      {onboarded && screen === 'settings' && <Settings onBack={() => setScreen('home')} onIntro={() => setScreen('intro')} />}
+      {onboarded && screen === 'settings' && <Settings onBack={() => setScreen('home')} onIntro={() => setScreen('intro')} onAccount={(m) => openAccount(m, 'settings')} />}
       {screen === 'play' && <Play game={game} active={overlay === null} toast={toast} onPause={() => setOverlay('pause')} onRules={() => openRules(null)} />}
       {screen === 'play' && online && netStatus !== 'ok' && overlay !== 'left' && (
         <div className="net-banner" role="status">
@@ -237,7 +274,7 @@ export default function App() {
       )}
       {showNav && (
         <MobileNav
-          active={screen === 'online' ? 'online' : screen === 'settings' ? 'profile' : 'home'}
+          active={screen === 'online' ? 'online' : screen === 'settings' || screen === 'account' ? 'profile' : 'home'}
           onGo={(t) => { if (t !== 'online') setInvite(undefined); setScreen(t === 'profile' ? 'settings' : t); }}
         />
       )}
@@ -277,6 +314,7 @@ export default function App() {
           </div>
         </Overlay>
       )}
+      {onboarded && screen === 'home' && !overlay && <InstallPrompt />}
       {screen !== 'play' && <Toast state={toast} />}
     </div>
   );

@@ -8,6 +8,47 @@ import { THEMES } from '../game/themes';
 import Avatar, { avatarName } from './Avatar';
 import CueStick from './CueStick';
 import { ThemePreview } from './Setup';
+import { logout, useAccount, type Me } from '../net/account';
+import type { AccountMode } from './Account';
+
+function AccountCard({ onAccount }: { onAccount: (m: AccountMode) => void }) {
+  const me = useAccount();
+  const [leaving, setLeaving] = useState(false);
+  if (!me) {
+    return (
+      <div className="set-group acct-card">
+        <h3>Account</h3>
+        <p className="set-note">You're playing as a guest. Create a free account to save your rating, wins and best break, and to use your profile on any device.</p>
+        <div className="acct-btns">
+          <button type="button" className="btn pri" onClick={() => onAccount('signup')}>Create account</button>
+          <button type="button" className="btn" onClick={() => onAccount('login')}>Log in</button>
+        </div>
+      </div>
+    );
+  }
+  const stats: [string, string | number][] = [
+    ['Rating', me.rating],
+    ['Online', me.online_played ? `${me.online_won}W ${me.online_played - me.online_won}L` : '–'],
+    ['Vs bot', me.bot_played ? `${me.bot_won}W ${me.bot_played - me.bot_won}L` : '–'],
+    ['Best break', me.best_break || '–'],
+  ];
+  return (
+    <div className="set-group acct-card in">
+      <div className="acct-head">
+        <div>
+          <h3>Account</h3>
+          <p className="set-note acct-email">Signed in as <b>{(me as Me).email}</b></p>
+        </div>
+        <button type="button" className="btn slim" disabled={leaving} onClick={async () => { setLeaving(true); await logout(); setLeaving(false); }}>
+          {leaving ? 'Logging out…' : 'Log out'}
+        </button>
+      </div>
+      <dl className="acct-stats">
+        {stats.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+    </div>
+  );
+}
 
 const GUIDES: { id: GuideMode; label: string; note: string }[] = [
   { id: 'full', label: 'Full', note: 'Line, ghost ball and where both balls go' },
@@ -15,7 +56,7 @@ const GUIDES: { id: GuideMode; label: string; note: string }[] = [
   { id: 'off', label: 'Off', note: 'No help. Pure skill' },
 ];
 
-export default function Settings({ onBack, onIntro }: { onBack: () => void; onIntro: () => void }) {
+export default function Settings({ onBack, onIntro, onAccount }: { onBack: () => void; onIntro: () => void; onAccount: (m: AccountMode) => void }) {
   const s = useSettings();
   const [draft, setDraft] = useState(s.name);
   const nameErr = nameProblem(draft);
@@ -30,6 +71,8 @@ export default function Settings({ onBack, onIntro }: { onBack: () => void; onIn
           </button>
           <h2>Settings</h2>
         </div>
+
+        <AccountCard onAccount={onAccount} />
 
         <div className="set-group">
           <h3>Profile</h3>
